@@ -4,14 +4,14 @@
 const C=window.HUB_CONFIG,BRAND=C.BRAND,TAGS=C.TAGS,MAX=C.MAX||500;
 const ready=!C.SUPABASE_URL.includes("YOUR-PROJECT"),sb=ready?supabase.createClient(C.SUPABASE_URL,C.SUPABASE_KEY):null;
 const USERNAME_RE=/^[A-Za-z0-9_.-]{2,30}$/,USERNAME_HELP="Usernames can use letters, numbers, dots, dashes and underscores (2 to 30 characters).";
-let db={me:null,mfaPending:false,users:[],posts:[],teams:[],msgs:[],notifs:[]},route="feed",viewUid=null,chatUid=null,authMode="login",authWhy="",authReturn="feed",q="",openC={},ch,rt;
+let db={me:null,mfaPending:false,users:[],posts:[],teams:[],msgs:[],notifs:[]},routeArg=null,focusEvent=null,route="feed",viewUid=null,chatUid=null,authMode="login",authWhy="",authReturn="feed",q="",openC={},ch,rt;
 const T=s=>new Date(s).getTime(),rid=()=>crypto.randomUUID();
 const VIEW={},META=[],pullHooks=[],profileSections=[];
 /* A view is registered with: id, tab label, a function returning an element, and options.
    auth:true  = needs an account (hidden from guests, shows a sign-in prompt)
    userNav:true = only listed in the tab bar when signed in (but others can still link to it)
    pos = tab order */
-function registerView(id,label,fn,o){o=o||{};VIEW[id]=fn;META.push({id,label,auth:!!o.auth,admin:!!o.admin,userNav:!!o.userNav,pos:o.pos||50});META.sort((a,b)=>a.pos-b.pos)}
+function registerView(id,label,fn,o){o=o||{};VIEW[id]=fn;META.push({id,label,auth:!!o.auth,admin:!!o.admin,userNav:!!o.userNav,hidden:!!o.hidden,pos:o.pos||50});META.sort((a,b)=>a.pos-b.pos)}
 /* ===== Data layer: the UI reads from `db` (a local copy) and writes through `api`. Writes update `db` instantly, then save to Supabase; a failed save re-syncs from the server. ===== */
 async function pull(){
  const tables=["profiles","posts","comments","follows","groups","group_members"].concat(db.me?["votes","messages","notifications"]:[]);
@@ -110,10 +110,16 @@ function verifyBanner(){const msg=h("span",{role:"status"}),b=h("button",{class:
 const bump=(from)=>{if(!db.me)return;drawNav();if(route==="alerts")render();
  if(from&&route==="messages"&&chatUid===from){const i=$("#msgin"),v=i?i.value:"";render();const j=$("#msgin");if(j){j.value=v;j.focus()}}};
 function openAuth(why,mode){authWhy=why?"Create an account or log in to "+why+".":"";if(mode)authMode=mode;if(route!=="auth")authReturn=route;route="auth";render();scrollTo(0,0)}
-function go(r,arg){route=r;if(r==="profile")viewUid=arg||null;if(r==="messages")chatUid=arg||null;
- try{if(location.hash!=="#"+r)location.hash=r}catch(e){}render();scrollTo(0,0)}
-addEventListener("hashchange",()=>{const r=location.hash.slice(1);if(META.some(m=>m.id===r)&&r!==route){route=r;viewUid=null;chatUid=null;render()}});
-const tabVisible=m=>m.admin?!!(db.me&&db.isAdmin):(db.me||!(m.auth||m.userNav));
+function go(r,arg){route=r;routeArg=null;if(r==="profile")viewUid=arg||null;if(r==="messages")chatUid=arg||null;if(r==="events")focusEvent=arg||null;
+ const h2=r==="events"&&focusEvent?"event/"+focusEvent:r;try{if(location.hash!=="#"+h2)location.hash=h2}catch(e){}render();scrollTo(0,0)}
+/* Links into the app: #<page>, #event/<id> (one event, used in emails and shares) and #<page>/<value> (e.g. #unsubscribe/<token>). */
+function readHash(){const raw=location.hash.slice(1),i=raw.indexOf("/"),r=i<0?raw:raw.slice(0,i);let a=null;
+ if(i>=0){try{a=decodeURIComponent(raw.slice(i+1))}catch(e){a=raw.slice(i+1)}}
+ if(r==="event"&&a&&/^[0-9a-f-]{36}$/i.test(a))return{route:"events",event:a,arg:null};
+ return META.some(m=>m.id===r)?{route:r,event:null,arg:a}:null}
+addEventListener("hashchange",()=>{const h1=readHash();if(!h1)return;if(h1.route===route&&h1.event===focusEvent&&h1.arg===routeArg)return;
+ route=h1.route;routeArg=h1.arg;focusEvent=h1.event;viewUid=null;chatUid=null;render();scrollTo(0,0)});
+const tabVisible=m=>!m.hidden&&(m.admin?!!(db.me&&db.isAdmin):(db.me||!(m.auth||m.userNav)));
 /* Simple line icons for the navigation (24x24, drawn with DOM calls so they work under the page's security policy). */
 const ICONS={polls:"M5 20V11M12 20V4M19 20v-6",feed:"M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",search:"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16l-4-4",teams:"M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7 1a2.5 2.5 0 1 0 0-5M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6zm13-5c2.8.3 5 2.4 5 5h-4",
  messages:"M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z",alerts:"M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4",profile:"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z",
@@ -278,4 +284,4 @@ profileSections.unshift(function usernameCard(){const i=h("input",{value:nameOf(
 function setup(){$("#app").appendChild(h("section",{class:"card",style:"margin-top:40px"},[h("h2",{text:"Connect Supabase"}),
  h("p",{text:"Open config.js and set SUPABASE_URL and SUPABASE_KEY. Both are in your Supabase project under Project Settings, API. Use the anon (public) key, never the service-role key."}),
  h("p",{class:"fine",text:"Then run the SQL files in supabase/migrations once, in order, and reload this page."})]))}
-function boot(){const r=location.hash.slice(1);if(META.some(m=>m.id===r))route=r;ready?start():setup()}
+function boot(){const h1=readHash();if(h1){route=h1.route;routeArg=h1.arg;focusEvent=h1.event}ready?start():setup()}

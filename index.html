@@ -3,6 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Find airsoft events, fields and players near you, and post your own.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Airsoft Hub">
+<meta property="og:title" content="Airsoft Hub">
+<meta property="og:description" content="Find airsoft events, fields and players near you, and post your own.">
+<meta property="og:image" content="https://dragankov.github.io/HostHub/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <title>Airsoft Hub</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdnjs.cloudflare.com https://tile.openstreetmap.org https://tile.opentopomap.org https://*.tile.opentopomap.org https://server.arcgisonline.com https://*.basemaps.cartocdn.com; connect-src 'self' https://tile.openstreetmap.org https://bbrlqxfenmmrffvsgdpr.supabase.co wss://bbrlqxfenmmrffvsgdpr.supabase.co https://api.zippopotam.us https://routing.openstreetmap.de; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -58,6 +67,12 @@ textarea{min-height:84px;resize:vertical;margin-bottom:0}
 .bub.me{margin-left:auto;background:var(--od);border-color:var(--od);color:var(--onod)}
 .err{color:var(--tip);font-weight:600;min-height:1.5em;margin:4px 0}
 .fine{color:var(--mute);font-size:14px}
+/* Notification settings */
+h3.sub{font-size:15px;margin:14px 0 6px}.fld.chk{display:flex;gap:8px;align-items:flex-start;font-size:15px}.fld.chk input{margin-top:3px;flex:none}
+.fine.warn{color:var(--ink);border-left:3px solid var(--tip);padding-left:8px}
+.notice{border:1px solid var(--line);border-left:3px solid var(--tip);border-radius:6px;padding:10px 12px;margin:10px 0}.notice p{margin:0 0 8px}
+.share{margin-top:8px}.share input{width:100%;margin-top:6px;font-size:14px}.share .row a.chip{text-decoration:none}
+.nhist{margin-top:6px}.nrow{padding:8px 0;border-top:1px solid var(--line)}.nrow small{overflow-wrap:anywhere}
 .fld{display:block;margin-bottom:8px}.fld>span{display:block;font-size:14px;color:var(--mute);margin-bottom:2px}
 select{width:100%;border:1px solid var(--line);border-radius:4px;background:var(--card);color:inherit;font:inherit;padding:10px;margin-bottom:8px}
 .ok{color:var(--od);font-weight:600;min-height:1.5em;margin:4px 0}
@@ -298,6 +313,8 @@ label.popt{cursor:pointer}label.popt:hover{background:var(--hov)}
 <script src="polls.js"></script>
 <script src="finance.js"></script>
 <script src="settings.js"></script>
+<script src="share.js"></script>
+<script src="socialposts.js"></script>
 <script src="boot.js"></script>
 </body>
 </html>

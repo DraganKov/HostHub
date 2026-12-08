@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Airsoft Hub</title>
+<script>
+/* GitHub Pages shows this page for any address that doesn't exist. A shared event link (e/<id>/) whose page hasn't
+   been built yet lands here, so send it to the event inside the app. Anything else gets a plain "not found". */
+(function(){var p=location.pathname,m=p.match(/^(.*\/)e\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?(index\.html)?$/i);
+ if(m){location.replace(m[1]+"#event/"+m[2].toLowerCase());return}
+ document.addEventListener("DOMContentLoaded",function(){var a=document.getElementById("home"),seg=p.split("/")[1];if(a&&seg)a.href="/"+seg+"/"})})();
+</script>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#16181b;color:#e8e9eb;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:520px;margin:15vh auto;padding:0 16px}h1{font-size:24px;margin:0 0 8px}a{color:#ff7a3d}
+</style>
+</head>
+<body><main><h1>Page not found</h1><p>That address doesn’t exist. <a id="home" href="/">Go to Airsoft Hub</a></p></main></body>
+</html>

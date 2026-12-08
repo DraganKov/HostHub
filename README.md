@@ -27,7 +27,7 @@ Admins can bulk-import fields and stores (CSV, JSON, GeoJSON or KML) from the Ma
 - Two-factor sign-in is enforced by the database for every write once a user turns it on. Posts, comments, messages and groups have per-person rate limits (migration 0010).
 - The page ships a Content-Security-Policy (index.html) and pinned, integrity-checked libraries. **Self-hosting:** change `bbrlqxfenmmrffvsgdpr.supabase.co` in the CSP `connect-src` to your own Supabase address, and update an integrity hash whenever you change a library version.
 - Third parties the browser contacts: Supabase, the map tile servers (OpenStreetMap, OpenTopoMap, Esri) and zippopotam.us (postal code lookup). They can see a visitor's IP address; none receive account details.
-- In the Supabase dashboard (not settable from code): require a minimum password length of 10, turn on leaked-password protection (Pro plan), add CAPTCHA on sign-up, and restrict redirect URLs to your site. Keep the service-role key out of the repo; it is only used by the alert function, along with `CRON_SECRET`.
+- In the Supabase dashboard (not settable from code): require a minimum password length of 10, turn on leaked-password protection (Pro plan), add CAPTCHA on sign-up, and restrict redirect URLs to your site. Keep the service-role key out of the repo; only the `notify` edge function uses it (Supabase supplies it to the function). The scheduler's secret and the unsubscribe-link key are generated inside the database and kept in Supabase Vault.
 
 ## Verified accounts
 Anyone can browse. To create, change or delete anything (posts, comments, votes, groups, polls, events, registrations, fields, maps, listings, messages, finances), a person must be signed in with a confirmed email or phone number. This is enforced in the database (`supabase/migrations/0015_verified_writes.sql`: an `is_verified()` check as a restrictive policy on every write, and at the start of every write function), not just in the page. Unconfirmed accounts see a banner with a "Resend the email" button. Personal alert settings can still be saved so a phone number can be set up.
@@ -36,11 +36,11 @@ Anyone can browse. To create, change or delete anything (posts, comments, votes,
 Event cards and field or store pages have a trip planner for signed-in people. Pick where you start (your saved area, where you are now, or a postal code), how you travel (drive, bike or walk), extra time for traffic and parking, and for events how early you want to arrive. It shows the latest time to set off, the route on a map, a link to OpenStreetMap directions, and a calendar reminder file with an alarm. Routes come from the free OpenStreetMap routing service at routing.openstreetmap.de, which has no live traffic, so there is a cushion setting and a rush-hour warning. Your start point and the destination are sent to that service only when you press the button, and nothing is saved. Code is in `commute.js`.
 
 ## Privacy
-Usernames only. Email, phone and home postal code are private to the account. Alert settings are visible only to their owner.
+Usernames only. Email, phone and home postal code are private to the account. Alert settings are visible only to their owner. To deliver notifications, a person's email address goes to Resend and their verified mobile number goes to Twilio; hosts see only the username of who registered. Social posts contain only the event's public details.
 
 ## Still to configure
 - OAuth providers (Supabase dashboard), then list them in `OAUTH` in `config.js`; set the Site URL.
-- Email/SMS alerts: deploy `supabase/functions/notify-upcoming-events` (scaffold, untested) with Resend/Twilio secrets.
+- Notifications: provider accounts and secrets (see "Turning notifications on" below).
 - Payments: prepay is tracking only; hosts mark attendees paid after e-transfer or similar. No payment processor is wired in.
 - Geocoding covers Canadian and US postal codes only.
 
@@ -66,3 +66,24 @@ The layer menu on every map also has "Street map (alternate)", which always uses
 
 ## Dark mode
 The app opens in dark mode whatever the system setting is. A sun or moon button at the foot of the left sidebar (bottom right on phones) switches to light and back, on every page and for guests too. The choice is stored on this device only (`hub-theme` in local storage); nothing is sent to the server. `theme.js` loads in the page head so there is no flash of the wrong theme.
+
+## Notifications: email, texts and social posts
+Migrations `0017_notifications.sql`, `0018_social.sql` and `0019_sms.sql`, and the edge function `supabase/functions/notify`.
+
+**What gets sent.** By email: registration confirmations, waitlist and "a spot opened up" notices (with a calendar file), a reminder the day before, change notices (time or place; several quick edits become one email), cancellations and reopenings, a daily "new events near you" digest, an alert when someone messages you, and for hosts an email per registration. By text, for people who add and verify a mobile number: a "starts in about 3 hours" reminder, "you're in", change and cancellation notices, and the nearby digest. Each person chooses what they get in Profile > Notification settings, and can see what was sent under "Recent notifications". Every email has a one-click unsubscribe (RFC 8058) for that kind of email, and every text ends with "Reply STOP to opt out". STOP, START and HELP work by text.
+
+**Social posts.** Members can connect Discord (webhook), Telegram (bot), Mastodon, Bluesky (app password) or any webhook in Profile > "Post my events to social media". New events are posted 10 minutes after they are created (so a quick fix or cancel goes out first), with a link to a share page (`e/<id>/`) that shows a preview card. If a posted event is cancelled, a follow-up is posted. Hosts connect accounts for their own events, field owners for every event at their field, and admins for every event on the site. Credentials are kept in Supabase Vault, never in a table, and a connection pauses itself after 10 failures in a row. Any member can also share an event from its Share button (X, Facebook, Reddit, WhatsApp, Telegram, Bluesky, LinkedIn, email or copy link); nothing is contacted until they pick one.
+
+**How it works.** Database triggers and a one-minute `pg_cron` job (`notify.tick()`) put messages in `notify.outbox`. The job wakes the edge function, which claims due messages, renders them, sends them through Resend, Twilio or the social APIs, and reports back. Checks happen at send time: a message is skipped if the person changed their settings, left the event, the event was cancelled, or the change was undone. Failed sends retry with backoff (1, 5, 30 and 120 minutes, then give up after 5 tries) using the same idempotency key, so a retry is never sent twice. Texts other than codes and imminent reminders wait out quiet hours (9 pm to 8 am in the person's time zone). Bounces and spam reports pause email to that address until the person turns it back on in their settings.
+
+**Turning notifications on.**
+1. Email: create a Resend account and verify a sending domain. In Supabase > Edge Functions > Secrets add `RESEND_API_KEY`. Add a Resend webhook to `https://<project>.supabase.co/functions/v1/notify/resend` for delivered, bounced, complained, failed and suppressed events, and add its signing secret as `RESEND_WEBHOOK_SECRET`. Then set the sender and your mailing address (Canada's anti-spam law, CASL, requires the address in every email): `update notify.config set mail_from = 'Airsoft Hub <alerts@yourdomain>', postal_address = 'Your mailing address';`
+2. Texts: in Twilio, create a Messaging Service with a sender (a toll-free number that has passed toll-free verification, or a 10DLC number with a registered campaign). Add `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_MESSAGING_SERVICE_SID` as secrets. On the Messaging Service set the incoming-message webhook to `.../functions/v1/notify/twilio/inbound`. Delivery reports come back to `.../notify/twilio/status` on their own. Optional: add an RCS sender to the Messaging Service, then run `select notify.create_rcs_card();` once so phones with RCS get a card with a "View event" button (others get the plain text). Optional: `update notify.config set sms_mms = true;` attaches a calendar file to "you're in" and change texts.
+3. Social posting needs no site setup; members connect their own accounts.
+4. Testing without providers: `update notify.config set email_mode = 'sink', sms_mode = 'sink', social_mode = 'sink';` sends everything to a test recorder (`notify.sink`) instead. Set the modes back to `live` when done. `off` stops a channel entirely.
+
+The edge function is deployed with JWT verification off because Resend and Twilio cannot send a Supabase token; every route checks its own signature or secret instead (Svix signatures for Resend, X-Twilio-Signature for Twilio, a Vault secret for the scheduler).
+
+**Tests.** `deno test --allow-env --allow-read supabase/functions/notify/notify_test.ts` covers rendering, signatures, calendar files, provider calls and every social adapter.
+
+**Share pages.** `.github/workflows/share-pages.yml` runs `scripts/share-pages.mjs` twice an hour to write a small `e/<event id>/index.html` per upcoming event with Open Graph tags, so links posted to social sites show a preview. `404.html` sends links that don't have a page yet to the event in the app.

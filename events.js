@@ -40,6 +40,7 @@ function buildICS(list){const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//"+BR
  L.push("END:VCALENDAR");return L.map(icsFold).join("\r\n")+"\r\n"}
 const exportICS=(list,name)=>{if(!list.length){flash("No events to export.");return}download(name||"events.ics",buildICS(list),"text/calendar")};
 /* ===== Data ===== */
+const mapEvent=e=>({id:e.id,host:e.host,fieldId:e.field_id,mapId:e.map_id,title:e.title,desc:e.description||"",start:T(e.starts_at),end:e.ends_at?T(e.ends_at):null,venue:e.venue||"",code:e.postal_code,city:e.city||"",lat:e.lat,lng:e.lng,cap:e.capacity,price:e.price_cents||0,prepay:!!e.prepay_required,regCount:e.reg_count||0,cancelled:!!e.cancelled,rules:Array.isArray(e.rules)?e.rules:[],quizOn:!!e.quiz_required});
 db.events=[];db.regs=[];db.payinfo={};db.fields=[];db.maps=[];db.settings=null;db.isAdmin=false;
 pullHooks.push(async()=>{
  const since=new Date(Date.now()-90*864e5).toISOString();
@@ -48,7 +49,7 @@ pullHooks.push(async()=>{
  const bad=[ev,fi,fm].find(x=>x.error);if(bad)throw bad.error;
  let rg={data:[]},pi={data:[]},st={data:[]},ad={data:[]};
  if(db.me){[rg,pi,st,ad]=await Promise.all([sb.from("registrations").select("*"),sb.from("event_private").select("*"),sb.from("user_settings").select("*").eq("user_id",db.me),sb.from("admins").select("user_id").eq("user_id",db.me)])}
- db.events=ev.data.map(e=>({id:e.id,host:e.host,fieldId:e.field_id,mapId:e.map_id,title:e.title,desc:e.description||"",start:T(e.starts_at),end:e.ends_at?T(e.ends_at):null,venue:e.venue||"",code:e.postal_code,city:e.city||"",lat:e.lat,lng:e.lng,cap:e.capacity,price:e.price_cents||0,prepay:!!e.prepay_required,regCount:e.reg_count||0,cancelled:!!e.cancelled,rules:Array.isArray(e.rules)?e.rules:[],quizOn:!!e.quiz_required}));
+ db.events=ev.data.map(mapEvent);
  db.fields=fi.data.map(f=>({id:f.id,owner:f.owner,name:f.name,about:f.about||"",code:f.postal_code,city:f.city||"",lat:f.lat,lng:f.lng,published:!!f.published,postId:f.post_id||null,reviewed:!!f.reviewed,kind:f.kind||"field",address:f.address||"",website:f.website||"",source:f.source||"",verified:!!f.verified,venueType:f.venue_type||"",province:f.province||"",fb:f.facebook_url||"",ig:f.instagram_url||"",dc:f.discord_url||""}));
  db.maps=fm.data.map(m=>({id:m.id,fieldId:m.field_id,name:m.name,notes:m.notes||""}));
  db.regs=(rg.data||[]).map(r=>({eventId:r.event_id,userId:r.user_id,paid:!!r.paid,partySize:r.party_size||1,note:r.note||"",checkedIn:!!r.checked_in,waitlisted:!!r.waitlisted,at:r.created_at?T(r.created_at):0}));
@@ -86,8 +87,10 @@ Object.assign(api,{
   await pull();return null},
  async getQuiz(e){const r=await sb.rpc("get_event_quiz",{p_event:e.id});if(r.error)return{error:evErr(r.error.message,"Could not load the questions. Try again.")};return{questions:r.data||[]}},
  async submitQuiz(e,answers){const r=await sb.rpc("submit_event_quiz",{p_event:e.id,p_answers:answers});if(r.error)return{error:evErr(r.error.message,"Could not check your answers. Try again.")};return{passed:r.data===true}},
- async saveSettings(v){const row={user_id:db.me,postal_code:v.code||null,lat:v.lat,lng:v.lng,radius_km:v.radius,notify_email:v.email,notify_sms:v.sms,phone:v.phone||null,notify_days:v.days};
-  const r=await sb.from("user_settings").upsert(row);if(r.error)return r.error.message;db.settings={...db.settings,...row};return null}
+ /* Saves part of your private settings. Only the keys you pass change. Phone and consent fields are set by the phone check, never here. */
+ async saveSettings(patch){const ok=["postal_code","lat","lng","radius_km","notify_email","notify_sms","notify_days","tz","remind_email","remind_sms","updates_email","updates_sms","dm_email","host_email"];
+  const row={user_id:db.me};ok.forEach(k=>{if(k in patch)row[k]=patch[k]});if(!("tz" in row)){try{row.tz=Intl.DateTimeFormat().resolvedOptions().timeZone||"America/Toronto"}catch(e){}}
+  const r=await sb.from("user_settings").upsert(row);if(r.error)return r.error.message;db.settings={...(db.settings||{}),...row};return null}
 });
 /* ===== Events view ===== */
 const openE={},regOpen={},editE={},mapOpen={};let evFilter="all",evText="",showForm=false,dupOf=null;
@@ -163,8 +166,10 @@ function eventCard(e,again){const mine=db.me===e.host,reg=myReg(e),d=dist(e),f=d
    act.appendChild(h("button",{class:"chip",type:"button",onclick:async()=>{const m=await api.unregister(e);if(m)flash(m);again()}},[reg.waitlisted?"Leave the waitlist":"Cancel my registration"]))}
   else act.appendChild(h("button",{class:"btn",type:"button",onclick:need("register for events",()=>{regOpen[e.id]=!regOpen[e.id];again()})},[e.cap&&e.regCount>=e.cap?"Join the waitlist":(e.price&&e.prepay?"Register ("+money(e.price)+" prepay)":"Register")]))}
  act.appendChild(h("button",{class:"chip",type:"button",onclick:()=>exportICS([e],"event.ics")},["Add to calendar"]));
+ if(!e.cancelled&&!ended&&typeof shareMenu==="function")act.appendChild(h("button",{class:"chip",type:"button","aria-expanded":String(!!shareOpen[e.id]),onclick:()=>{shareOpen[e.id]=!shareOpen[e.id];again()}},[shareOpen[e.id]?"Hide sharing":"Share"]));
  act.appendChild(h("button",{class:"chip",type:"button","aria-pressed":String(!!mapOpen[e.id]),onclick:()=>{mapOpen[e.id]=!mapOpen[e.id];again()}},[mapOpen[e.id]?"Hide map":"Show map"]));
  c.appendChild(act);
+ if(shareOpen[e.id]&&!e.cancelled&&!ended&&typeof shareMenu==="function")c.appendChild(shareMenu(e));
  if(!e.cancelled&&!ended&&typeof commutePanel==="function"){if(db.me)c.appendChild(commutePanel({key:"e:"+e.id,name:e.title,lat:e.lat,lng:e.lng,start:e.start}));else c.appendChild(h("div",{class:"row"},[h("button",{class:"chip",type:"button",onclick:need("plan your trip",()=>{})},["When should I leave?"])]))}
  if(mapOpen[e.id])c.appendChild(eventMapPanel(e));
  if(regOpen[e.id]&&!e.cancelled&&!ended&&!mine&&db.me)c.appendChild(regPanel(e,reg,again));
@@ -222,16 +227,25 @@ function eventForm(done,opts){opts=opts||{};const ed=opts.edit,src=ed||opts.copy
   h("label",{class:"fld"},[pre," Require prepayment to hold a spot"]),field("Payment instructions (shown only to people registered)",pay),
   re,err,
   h("div",{class:"row",style:"margin-top:0"},[go2,h("button",{class:"chip",type:"button",onclick:done},["Cancel"])])])}
+/* One event, opened from a link (#event/<id>) in an email, a text or a share. Loads it if it isn't in the list. */
+const focusTried={};
+function focusBox(again){const id=focusEvent,e=evOf(id);
+ const back=h("button",{class:"chip",type:"button",onclick:()=>{focusEvent=null;go("events")}},["Show all events"]);
+ if(e){if(!(id in focusTried)){focusTried[id]=true;openE[id]=true}
+  return h("div",{},[h("div",{class:"row",style:"margin:0 0 8px"},[h("span",{class:"fine",text:"Showing one event from a link."}),h("span",{class:"sp"}),back]),eventCard(e,again)])}
+ if(!(id in focusTried)){focusTried[id]=false;sb.from("events").select("*").eq("id",id).maybeSingle().then(r=>{
+  if(r.data){if(!evOf(id))db.events.push(mapEvent(r.data));focusTried[id]=true;openE[id]=true}else focusTried[id]="missing";if(focusEvent===id&&route==="events")render()})}
+ return h("div",{},[h("p",{class:"fine",role:"status",text:focusTried[id]==="missing"?"That event was deleted, or the link is incomplete.":"Loading the event…"}),back])}
 registerView("events","Events",()=>{dropEvMaps();const w=h("div"),list=h("div"),status=h("p",{class:"fine",role:"status"}),err=h("p",{class:"err",role:"alert"});
  const pc=h("input",{"aria-label":"Postal or ZIP code",placeholder:"Your postal or ZIP code",value:Loc.code,maxlength:"10"}),
   rad=h("select",{"aria-label":"Distance"},[[10,"10 km"],[25,"25 km"],[50,"50 km"],[100,"100 km"],[250,"250 km"],[1000,"1000 km"],[0,"Anywhere"]].map(a=>h("option",{value:a[0],text:a[1],selected:Loc.radius===a[0]?true:null}))),
   tx=h("input",{"aria-label":"Search events",placeholder:"Search events",value:evText});
- const dl=()=>{list.innerHTML="";const l=visibleEvents();
+ const dl=()=>{list.innerHTML="";if(focusEvent){const box=focusBox(dl);if(box){list.appendChild(box);return}}const l=visibleEvents();
   status.textContent=(Loc.has()&&Loc.radius>0?"Showing events within "+Loc.radius+" km of "+Loc.label()+".":"Showing events anywhere. Add your postal code to see what’s near you.");
   if(!l.length)list.appendChild(empty(Loc.has()&&Loc.radius>0?"No events within "+Loc.radius+" km. Try a larger distance, or host the first one.":"No upcoming events yet."));
   l.forEach(e=>list.appendChild(eventCard(e,dl)))};
  const setLoc=async()=>{err.textContent="";const v=pc.value.trim();if(!v){Loc.code="";Loc.lat=Loc.lng=null;Loc.city="";Loc.save();dl();return}
-  try{const g=await Geo.geocode(v);Object.assign(Loc,{code:g.code,lat:g.lat,lng:g.lng,city:g.city});Loc.save();pc.value=g.code;dl();if(db.me&&db.settings)api.saveSettings({code:Loc.code,lat:Loc.lat,lng:Loc.lng,radius:Loc.radius||50,email:db.settings.notify_email,sms:db.settings.notify_sms,phone:db.settings.phone,days:db.settings.notify_days})}catch(e){err.textContent=e.message}};
+  try{const g=await Geo.geocode(v);Object.assign(Loc,{code:g.code,lat:g.lat,lng:g.lng,city:g.city});Loc.save();pc.value=g.code;dl();if(db.me&&db.settings)api.saveSettings({postal_code:Loc.code||null,lat:Loc.lat,lng:Loc.lng,radius_km:Loc.radius||50})}catch(e){err.textContent=e.message}};
  rad.onchange=()=>{Loc.radius=parseInt(rad.value);Loc.save();dl()};tx.oninput=()=>{evText=tx.value;dl()};pc.onkeydown=e=>{if(e.key==="Enter")setLoc()};
  const geoBtn=h("button",{class:"chip",onclick:()=>{err.textContent="";if(!navigator.geolocation){err.textContent="Your browser can’t share its location.";return}
   navigator.geolocation.getCurrentPosition(p=>{Object.assign(Loc,{code:"",lat:p.coords.latitude,lng:p.coords.longitude,city:""});pc.value="";Loc.save();dl()},()=>{err.textContent="Couldn’t get your location. Enter a postal code instead."})}},["Use my location"]);
