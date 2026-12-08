@@ -99,7 +99,7 @@ export async function deliver(job: Job, f: Fetch, secret: string): Promise<Outco
     if (svc) p.set("MessagingServiceSid", svc); else p.set("From", env("TWILIO_FROM"));
     p.set("StatusCallback", fnBase + "/twilio/status");
     if (job.cfg.rcs_content_sid && s.card && svc) {
-      // The Content Template made by /setup/rcs-card: an RCS card with a "View event" button (…/e/{{3}}/) and a
+      // The Content Template made by /setup/rcs-card: an RCS card with a "View event" button (.../e/{{3}}/) and a
       // plain-text fallback ({{4}}). Twilio sends the card to phones with RCS and the text to everyone else.
       p.set("ContentSid", job.cfg.rcs_content_sid);
       p.set("ContentVariables", JSON.stringify({ "1": s.card.title, "2": s.card.body, "3": s.card.eventId, "4": s.body }));

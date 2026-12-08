@@ -40,7 +40,7 @@ function dt(iso: string, tz: string, o: Intl.DateTimeFormatOptions): string {
   } catch {
     s = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...o }).format(new Date(iso));
   }
-  return s.replace(/[  ]/g, " ");
+  return s.replace(/[\u202f\u00a0]/g, " ");
 }
 function zone(iso: string, tz: string): string {
   try {
@@ -86,8 +86,8 @@ const money = (cents: number) => new Intl.NumberFormat("en-CA", { style: "curren
 
 // Keeps our own text inside the GSM-7 alphabet, so a text costs 1 segment per 160 characters instead of 70.
 export function gsm(s: string): string {
-  return s.replace(/[‘’‛′]/g, "'").replace(/[“”″]/g, '"').replace(/[–—−]/g, "-")
-    .replace(/…/g, "...").replace(/[    ]/g, " ").replace(/\s+/g, " ").trim();
+  return s.replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u2033]/g, '"').replace(/[\u2013\u2014\u2212]/g, "-")
+    .replace(/\u2026/g, "...").replace(/[\u00a0\u2007\u202f\u2009]/g, " ").replace(/\s+/g, " ").trim();
 }
 function clip(s: string, n: number): string {
   const a = Array.from(s);
@@ -320,7 +320,7 @@ export function renderEmail(j: Job, now = Date.now()): Email {
 }
 
 export function slug(s: string): string {
-  return oneLine(s).toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "event";
+  return oneLine(s).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "event";
 }
 
 // ---------- text messages ----------
