@@ -117,3 +117,9 @@ Texts from followed fields are capped at 3 a day per person. Every follow email 
 Migration `0022_dislikes.sql`; `app.js`.
 
 Posts have Like and Dislike buttons (the same +1/-1 votes as before, so scores and rep work as they did). If you dislike two posts by the same person, their posts leave **your** feed for 30 days, counted from your latest dislike of one of their posts. After the 30 days their posts come back; disliking another one starts a new 30 days. "Hidden from your feed" on the feed lists who is hidden and until when, with "Show their posts again" to bring someone back early (a later dislike hides them again). Only you can see who you've hidden; nobody is told. Votes cast before this change count as old, so nobody is hidden on the day it goes live. Their posts still show on their profile and in groups; only the feed hides them.
+
+## Listed events (games run by other organizers)
+Admins can list games that other organizers run, for example from milsim-hub.ca, with `import_events(rows, source)` (migration 0023). A listed event shows "Organized by … · listed from …", links to the organizer's own registration page instead of taking sign-ups on the hub, and its emails name the organizer. Importing the same listing again (same source and reference) updates it. Only admins can set the organizer, source and link; hosts can't.
+
+## Editing your own posts and comments
+Members can edit or delete their own posts and comments; edits are marked "edited". Editing needs migration 0024 (`supabase/migrations/0024_edit_own_posts.sql`); until it is applied the Edit buttons stay hidden and everything else works.

@@ -35,7 +35,7 @@ function claimQueue(){const pend=db.claims.filter(c=>c.status==="pending");
  pend.forEach(c=>{const f=db.fields.find(x=>x.id===c.fieldId),er=h("p",{class:"err",role:"alert"}),note=h("input",{"aria-label":"Note to the claimant (optional)",maxlength:"300",placeholder:"Note to the claimant (optional)"});
   const two=(label,ok,cls)=>{const b=h("button",{class:cls,onclick:async()=>{if(!b.dataset.arm){b.dataset.arm=1;b.textContent=ok?"Click again to approve and transfer":"Click again to decline";return}
    const e=await api.decideClaim(c.id,ok,note.value.trim());if(e){er.textContent=e;return}flash(ok?"Approved. Ownership transferred.":"Declined");render()}},[label]);return b};
-  card.appendChild(h("div",{class:"claim"},[h("div",{class:"row",style:"margin:6px 0 0"},[h("div",{class:"who"},[f?f.name:"Removed listing",h("small",{text:(f?[f.city,f.code].filter(Boolean).join(", ")+" · ":"")+"claimed by "+nameOf(c.by)+" · "+ago(c.t)})]),h("span",{class:"sp"}),
+  card.appendChild(h("div",{class:"claim"},[h("div",{class:"row",style:"margin:6px 0 0"},[h("div",{class:"who"},[f?f.name:"Removed listing",h("small",{text:(f?[f.city,pcOf(f.code)].filter(Boolean).join(", ")+" · ":"")+"claimed by "+nameOf(c.by)+" · "+ago(c.t)})]),h("span",{class:"sp"}),
     f?h("button",{class:"chip",onclick:()=>{curField=f.id;curMap=null;fieldMode="view";go("maps")}},["Open"]):null]),
    h("p",{class:"body",text:c.msg}),c.url&&/^https?:\/\//.test(c.url)?h("p",{class:"fine"},[h("a",{href:c.url,target:"_blank",rel:"noopener noreferrer nofollow",text:c.url.slice(0,80)})]):null,
    reveal("claimnote:"+c.id,"Add a note for the claimant",()=>note,{focus:"input",hide:"Remove note"}),h("div",{class:"row"},[two("Approve",true,"btn"),two("Decline",false,"chip")]),er]))});

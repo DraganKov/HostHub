@@ -110,7 +110,7 @@ function shareBox(f,mg){return reveal("share:"+f.id,"Share news about this field
   if(tx.value.trim().length<5){err.textContent="Say in a line or two what the post is about.";return}
   go1.disabled=true;const r=await api.share(f.id,url.value.trim(),tx.value.trim());go1.disabled=false;if(r.error){err.textContent=r.error;return}
   flash(r.pending?"Thanks. It shows here once the field’s owner approves it.":"Shared. Followers will hear about it in their daily email.");close();loadFeed(f.id)}},["Share"]);
- return h("div",{},[h("p",{class:"fine",text:"Saw something on Facebook, Instagram or elsewhere? Paste the link and say what it’s about. "+(mg?"As the field’s manager, yours goes up straight away.":"The field’s owner checks it before it appears.")+" Followers get it in their daily email, and the hub’s own accounts may pass it on."}),
+ return h("div",{},[h("p",{class:"fine",text:"Saw something on Facebook, Instagram or elsewhere? Paste the link and say what it’s about. "+(mg?"As the field’s manager, yours goes up straight away.":"The field’s owner checks it before it appears.")+" Followers get it in their daily email."}),
   field("Link to the post",url),field("What it’s about",tx),err,go1])},{focus:"input",hide:"Cancel"})}
 function reviewList(list,showField){const box=h("div",{});
  list.forEach(x=>{const link=safeHref(x.url),err=h("p",{class:"err",role:"alert"});

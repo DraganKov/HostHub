@@ -110,7 +110,7 @@ Object.assign(api,{
 });
 /* ===== Views ===== */
 function fieldCard(f){const n=db.maps.filter(m=>m.fieldId===f.id).length,d=dist(f);
- return h("button",{class:"card thr fcard",onclick:()=>{curField=f.id;curMap=null;fieldMode="view";render()}},[h("div",{class:"fthumb","aria-hidden":"true",text:f.kind==="store"?"S":"F"}),h("div",{class:"who"},[f.name,h("small",{text:(!f.published?"DRAFT · ":fieldHidden(f)?"HIDDEN BY VOTES · ":"")+(f.kind==="store"?"STORE · ":"")+(f.verified?"VERIFIED OWNER · ":f.source?"UNCLAIMED · ":"")+[f.city,f.code].filter(Boolean).join(", ")+(d!=null?" · "+Math.round(d)+" km away":"")+" · "+n+(n===1?" game mode":" game modes")})])])}
+ return h("button",{class:"card thr fcard",onclick:()=>{curField=f.id;curMap=null;fieldMode="view";render()}},[h("div",{class:"fthumb","aria-hidden":"true",text:f.kind==="store"?"S":"F"}),h("div",{class:"who"},[f.name,h("small",{text:(!f.published?"DRAFT · ":fieldHidden(f)?"HIDDEN BY VOTES · ":"")+(f.kind==="store"?"STORE · ":"")+(f.verified?"VERIFIED OWNER · ":f.source?"UNCLAIMED · ":"")+[f.city,pcOf(f.code)].filter(Boolean).join(", ")+(d!=null?" · "+Math.round(d)+" km away":"")+" · "+n+(n===1?" game mode":" game modes")})])])}
 function fieldForm(done){const nm=h("input",{"aria-label":"Field name",maxlength:"80",placeholder:"Field name"}),ab=h("textarea",{"aria-label":"About the field",maxlength:"1000",placeholder:"Terrain, rules, parking, what to bring"}),
  pc=h("input",{"aria-label":"Postal code",placeholder:"L6H 0A1 or 90210",maxlength:"10"}),err=h("p",{class:"err",role:"alert"}),
  kd=h("select",{"aria-label":"Listing type"},[h("option",{value:"field",text:"Playing field"}),h("option",{value:"store",text:"Store or shop"})]),
@@ -153,22 +153,24 @@ function fieldView(f){const w=h("div"),own=db.me===f.owner,maps=db.maps.filter(m
  w.appendChild(h("div",{class:"row",style:"margin:0 0 8px"},[h("button",{class:"chip",onclick:()=>{curField=null;curMap=null;render()}},["All fields"]),h("h2",{style:"margin:0",text:f.name}),f.verified?h("span",{class:"stat good",title:"An admin confirmed this listing is run by its owner",text:"✓ Verified owner"}):null]));
  if(fieldMode==="view"&&typeof followBar==="function"){const fbar=followBar(f);if(fbar)w.appendChild(fbar)}
  if(fieldMode==="view"&&typeof commutePanel==="function"){if(db.me)w.appendChild(commutePanel({key:"f:"+f.id,name:f.name,lat:f.lat,lng:f.lng,start:null}));else w.appendChild(h("div",{class:"row"},[h("button",{class:"chip",type:"button",onclick:need("plan your trip",()=>{})},["When should I leave?"])]))}
- w.appendChild(h("div",{class:"fine",text:(f.kind==="store"?"Store · ":"")+[f.address,f.city,f.code].filter(Boolean).join(", ")}));
- if(f.website&&/^https?:\/\//.test(f.website))w.appendChild(h("div",{class:"fine"},[h("a",{href:f.website,target:"_blank",rel:"noopener noreferrer nofollow",text:f.website.replace(/^https?:\/\/(www\.)?/,"").slice(0,60)})]));
+ w.appendChild(h("div",{class:"fine",text:(f.kind==="store"?"Store · ":"")+(f.address?[f.address]:[f.city,pcOf(f.code)]).filter(Boolean).join(", ")}));
+ if(f.website&&/^https?:\/\//.test(f.website))w.appendChild(h("div",{class:"fine"},[h("a",{href:f.website,target:"_blank",rel:"noopener noreferrer nofollow",text:f.website.replace(/^https?:\/\/(www\.)?/,"").replace(/\/$/,"").slice(0,60)})]));
  if(f.source)w.appendChild(h("div",{class:"fine",text:"Listing imported from "+f.source+"."}));
- w.appendChild(h("div",{class:"row",style:"margin-top:0"},[h("small",{class:"fine",text:"Run by "}),nameBtn(f.owner)]));
+ /* An imported listing nobody has claimed is held by the admin who imported it; don't present them as the one running it. */
+ if(f.source&&!f.verified)w.appendChild(h("small",{class:"fine",text:"Not claimed by its owner yet."}));
+ else w.appendChild(h("div",{class:"row",style:"margin-top:0"},[h("small",{class:"fine",text:"Run by "}),nameBtn(f.owner)]));
  if(f.about)w.appendChild(h("p",{class:"body",text:f.about}));
  if(f.kind!=="store")w.appendChild(h("div",{class:"filters"},[chip("Playing area",!cur,()=>{curMap=null;fieldMode="view";render()}),...maps.map(m=>chip(m.name,curMap===m.id,()=>{curMap=m.id;fieldMode="view";render()}))]));
  const setup=h("div");
  const hasB=b=>!!(b&&b.features&&b.features.length);
  const step=(n,done,title,detail,action)=>h("div",{class:"row step"},[h("span",{class:"stat"+(done?" good":""),text:done?"✓":String(n)}),h("div",{class:"who"},[title,h("small",{text:detail})]),h("span",{class:"sp"}),action]);
  const drawSetup=b=>{setup.innerHTML="";if(!own||f.published||editing)return;
-  const store=f.kind==="store",ok=store||hasB(b),nm=maps.length,pubErr=h("p",{class:"err",role:"alert"}),pb=h("button",{class:"btn",disabled:ok?null:true,onclick:async()=>{pubErr.textContent="";pb.disabled=true;const e=await api.publishField(f.id);if(e){pubErr.textContent=e;pb.disabled=false;return}flash("Published. It’s now in the feed for "+(f.code||"your area")+".");render()}},["Publish field"]);
+  const store=f.kind==="store",ok=store||hasB(b),nm=maps.length,pubErr=h("p",{class:"err",role:"alert"}),pb=h("button",{class:"btn",disabled:ok?null:true,onclick:async()=>{pubErr.textContent="";pb.disabled=true;const e=await api.publishField(f.id);if(e){pubErr.textContent=e;pb.disabled=false;return}flash("Published. It’s now in the feed for "+(pcOf(f.code)||"your area")+".");render()}},["Publish field"]);
   setup.appendChild(h("section",{class:"card"},[h("div",{class:"who"},["Set up your field",h("small",{text:"Draft: only you can see it until you publish."})]),
-   step(1,true,"Field details",[f.city,f.code].filter(Boolean).join(", "),null),
+   step(1,true,"Field details",[f.city,pcOf(f.code)].filter(Boolean).join(", "),null),
    store?null:step(2,ok,"Playing area",ok?"Drawn":"Required. Draw it on the map or import a KML or GeoJSON file.",h("button",{class:ok?"chip":"btn",onclick:()=>{fieldMode="boundary";curMap=null;render()}},[ok?"Edit":"Start drawing"])),
    store?null:step(3,nm>0,"Game mode maps",nm?nm+" added":"Optional. Add objectives, spawns, zones and range rings for each game mode below.",null),
-   h("p",{class:"fine",text:"Publishing posts this field to the feed for "+(f.code||"your area")+" and nearby. Members can upvote or downvote it, and a field that reaches −5 is hidden from everyone except you and admins."}),
+   h("p",{class:"fine",text:"Publishing posts this field to the feed for "+(pcOf(f.code)||"your area")+" and nearby. Members can upvote or downvote it, and a field that reaches −5 is hidden from everyone except you and admins."}),
    pubErr,pb]))};
  if(typeof claimCard==="function"){const cc=claimCard(f);if(cc)w.appendChild(cc)}
  w.appendChild(setup);api.fieldBoundary(f.id).then(drawSetup).catch(()=>drawSetup(null));

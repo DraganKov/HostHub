@@ -34,7 +34,7 @@ const icsFold=l=>{const out=[];while(l.length>73){out.push(l.slice(0,73));l=" "+
 const icsDate=ms=>new Date(ms).toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"");
 function buildICS(list){const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//"+BRAND.join(" ")+"//Events//EN","CALSCALE:GREGORIAN","METHOD:PUBLISH"];
  list.forEach(e=>{L.push("BEGIN:VEVENT","UID:"+e.id+"@"+(location.host||"hub"),"DTSTAMP:"+icsDate(Date.now()),"DTSTART:"+icsDate(e.start),"DTEND:"+icsDate(e.end||e.start+2*36e5),
-  "SUMMARY:"+icsEsc(e.title),"DESCRIPTION:"+icsEsc([e.desc,e.org?"Organized by "+e.org:"",e.price?"Price: "+money(e.price):"",e.link?"Details and registration: "+e.link:""].filter(Boolean).join("\n")),"LOCATION:"+icsEsc([e.venue,e.city,e.code].filter(Boolean).join(", ")),"GEO:"+e.lat+";"+e.lng);
+  "SUMMARY:"+icsEsc(e.title),"DESCRIPTION:"+icsEsc([e.desc,e.org?"Organized by "+e.org:"",e.price?"Price: "+money(e.price):"",e.link?"Details and registration: "+e.link:""].filter(Boolean).join("\n")),"LOCATION:"+icsEsc([e.venue,e.city,pcOf(e.code)].filter(Boolean).join(", ")),"GEO:"+e.lat+";"+e.lng);
   if(e.alarmMin!=null)L.push("BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+icsEsc(e.title),"TRIGGER:-PT"+e.alarmMin+"M","END:VALARM");
   if(e.link)L.push("URL:"+e.link);if(e.cancelled)L.push("STATUS:CANCELLED");L.push("END:VEVENT")});
  L.push("END:VCALENDAR");return L.map(icsFold).join("\r\n")+"\r\n"}
@@ -153,7 +153,7 @@ function eventCard(e,again){const mine=db.me===e.host,reg=myReg(e),d=dist(e),f=d
  const c=h("article",{class:"card ev"},[
   h("div",{class:"evtop"},[h("div",{class:"dtile","aria-hidden":"true"},[h("b",{text:new Date(e.start).toLocaleDateString(undefined,{day:"numeric"})}),h("small",{text:new Date(e.start).toLocaleDateString(undefined,{month:"short"})})]),
    h("div",{class:"evmain"},[h("button",{class:"link evt","aria-expanded":String(open),onclick:()=>{openE[e.id]=!openE[e.id];again()}},[e.title]),
-    h("div",{class:"fine",text:fmtWhen(e.start,e.end)}),h("div",{class:"fine",text:[e.venue,e.city,e.code].filter(Boolean).join(", ")})])]),
+    h("div",{class:"fine",text:fmtWhen(e.start,e.end)}),h("div",{class:"fine",text:[e.venue,e.city,pcOf(e.code)].filter(Boolean).join(", ")})])]),
   h("div",{class:"row"},badges)]);
  if(!open)return c;
  if(mine&&editE[e.id]){c.appendChild(eventForm(()=>{editE[e.id]=null;again()},{edit:e}));return c}
@@ -184,13 +184,13 @@ function eventCard(e,again){const mine=db.me===e.host,reg=myReg(e),d=dist(e),f=d
   const danger=h("div",{class:"row"}),btn=(l,fn)=>h("button",{class:"chip",type:"button",onclick:fn},[l]);
   const two=(label,fn)=>{const b=h("button",{class:"chip",type:"button",onclick:async()=>{if(b.dataset.arm){const m=await fn();if(m)flash(m);again()}else{b.dataset.arm=1;b.textContent="Click again to confirm"}}},[label]);return b};
   danger.appendChild(btn("Edit event",async()=>{await api.hostQuiz(e);editE[e.id]="edit";again()}));
-  danger.appendChild(btn("Duplicate",async()=>{await api.hostQuiz(e);dupOf=e;showForm=true;go("events")}));
+  if(!e.source)danger.appendChild(btn("Duplicate",async()=>{await api.hostQuiz(e);dupOf=e;showForm=true;go("events")}));
   danger.appendChild(e.cancelled?two("Reopen event",()=>api.setCancelled(e,false)):two("Cancel event",()=>api.setCancelled(e,true)));
   danger.appendChild(two("Delete event",()=>api.deleteEvent(e)));c.appendChild(danger);
   c.appendChild(h("p",{class:"fine",text:"Cancelling or changing the time, place or title notifies everyone who is registered or waitlisted."}))}
  return c}
 /* Host an event, edit one (opts.edit) or start from a copy of another (opts.copy). */
-function eventForm(done,opts){opts=opts||{};const ed=opts.edit,src=ed||opts.copy,mineFields=db.fields.filter(f=>f.owner===db.me);
+function eventForm(done,opts){opts=opts||{};const ed=opts.edit,src=ed||opts.copy,mineFields=db.fields.filter(f=>f.owner===db.me&&f.kind!=="store"&&!(f.source&&!f.verified)).sort((a,b)=>a.name.localeCompare(b.name));
  const t=h("input",{"aria-label":"Title",maxlength:"100",placeholder:"Sunday open play",value:src?src.title:""}),d=h("textarea",{"aria-label":"Description",maxlength:"2000",placeholder:"What to bring, how the day runs"}),
   s=h("input",{type:"datetime-local","aria-label":"Starts",value:ed?toLocalInput(ed.start):""}),en=h("input",{type:"datetime-local","aria-label":"Ends",value:ed&&ed.end?toLocalInput(ed.end):""}),
   pc=h("input",{"aria-label":"Postal code",placeholder:"L6H 0A1 or 90210",maxlength:"10",value:ed?ed.code:(src&&!src.fieldId?src.code:"")}),vn=h("input",{"aria-label":"Venue",maxlength:"120",placeholder:"Venue or meeting point",value:src?src.venue:""}),
@@ -244,7 +244,7 @@ registerView("events","Events",()=>{dropEvMaps();const w=h("div"),list=h("div"),
   rad=h("select",{"aria-label":"Distance"},[[10,"10 km"],[25,"25 km"],[50,"50 km"],[100,"100 km"],[250,"250 km"],[1000,"1000 km"],[0,"Anywhere"]].map(a=>h("option",{value:a[0],text:a[1],selected:Loc.radius===a[0]?true:null}))),
   tx=h("input",{"aria-label":"Search events",placeholder:"Search events",value:evText});
  const dl=()=>{list.innerHTML="";if(focusEvent){const box=focusBox(dl);if(box){list.appendChild(box);return}}const l=visibleEvents();
-  status.textContent=(Loc.has()&&Loc.radius>0?"Showing events within "+Loc.radius+" km of "+Loc.label()+".":"Showing events anywhere. Add your postal code to see what’s near you.");
+  status.textContent=Loc.has()?(Loc.radius>0?"Showing events within "+Loc.radius+" km of "+Loc.label()+".":"Showing events anywhere, with distances from "+Loc.label()+"."):"Showing events anywhere. Add your postal code to see what’s near you.";
   if(!l.length)list.appendChild(empty(Loc.has()&&Loc.radius>0?"No events within "+Loc.radius+" km. Try a larger distance, or host the first one.":"No upcoming events yet."));
   l.forEach(e=>list.appendChild(eventCard(e,dl)))};
  const setLoc=async()=>{err.textContent="";const v=pc.value.trim();if(!v){Loc.code="";Loc.lat=Loc.lng=null;Loc.city="";Loc.save();dl();return}

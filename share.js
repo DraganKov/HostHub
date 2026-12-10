@@ -118,7 +118,9 @@ function shareMenu(e){return shareKit(itemFromEvent(e))}
 let kitNews=null,kitScope="all",kitOpen={};
 function loadKitNews(){if(kitNews&&kitNews.loading)return;kitNews={loading:true,rows:[]};
  sb.from("field_posts").select("*").gte("created_at",new Date(Date.now()-14*864e5).toISOString()).eq("quiet",false).order("created_at",{ascending:false}).limit(100)
-  .then(r=>{kitNews={rows:r.error?[]:(r.data||[]),error:r.error?r.error.message:null};render()})}
+  .then(r=>{kitNews={rows:r.error?[]:(r.data||[]),error:r.error?r.error.message:null,at:Date.now()};if(route==="sharekit")render()})}
+/* Reload the news whenever the app reloads its data (sign-in, new posts), and when the page is opened after a minute. */
+pullHooks.push(async()=>{if(kitNews&&!kitNews.loading)kitNews=null});
 registerView("sharekit","Share kit",()=>{const w=h("div");
  w.appendChild(h("section",{class:"card"},[h("div",{class:"who"},["Share kit",h("small",{text:"Recent events and field news, with text ready to paste into each network. Post with your own accounts; tick what you’ve posted so you can keep track."})])]));
  const follows=(db.follows||[]).map(x=>x.fieldId);
@@ -126,7 +128,7 @@ registerView("sharekit","Share kit",()=>{const w=h("div");
  w.appendChild(scopeRow);
  const inScope=fid=>kitScope==="all"||follows.includes(fid);
  const now=Date.now(),evs=(db.events||[]).filter(e=>!e.cancelled&&e.start>now&&e.start<now+45*864e5&&inScope(e.fieldId)).sort((a,b)=>a.start-b.start).slice(0,30);
- if(!kitNews)loadKitNews();
+ if(!kitNews||(!kitNews.loading&&Date.now()-(kitNews.at||0)>6e4))loadKitNews();
  const posts=(kitNews&&kitNews.rows||[]).filter(p=>inScope(p.field_id));
  const row=(it,label,sub)=>{const done=NETS.filter(n=>isPosted(it.key,n.id)).map(n=>n.name);
   const c=h("article",{class:"card kitrow"},[h("div",{class:"row",style:"margin:0"},[h("div",{class:"who",style:"flex:1"},[label,h("small",{text:sub+(done.length?" · Posted to "+done.join(", "):"")})]),

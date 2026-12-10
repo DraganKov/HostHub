@@ -23,7 +23,7 @@ let dirTab="listings",dirKind="all",dirVenue="all",dirProv="",dirText="",dirSort
 const canEditListing=f=>db.me&&(f.owner===db.me||db.isAdmin);
 const linkRow=(o,extra)=>{const a=[];[["Website",o.website],["Facebook",o.fb],["Instagram",o.ig],["Discord",o.dc]].forEach(([l,u])=>{const s=safeUrl(u);if(s)a.push(h("a",{class:"chip",href:s,target:"_blank",rel:"noopener noreferrer"},[l]))});(extra||[]).forEach(x=>a.push(x));return a.length?h("div",{class:"row links"},a):null};
 const twoClick=(label,fn)=>{const b=h("button",{class:"chip",type:"button",onclick:async()=>{if(!b.dataset.arm){b.dataset.arm=1;b.textContent="Click again to confirm";return}const m=await fn();if(m)flash(m);render()}},[label]);return b};
-const pcShow=f=>f.code&&f.code!=="N/A"?f.code:"";
+const pcShow=f=>pcOf(f.code);
 function dirListings(){const w=h("div"),list=h("div",{class:"dirgrid"}),status=h("p",{class:"fine",role:"status"});
  const draw=()=>{list.innerHTML="";
   let l=db.fields.filter(f=>f.published||canEditListing(f));

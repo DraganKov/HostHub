@@ -3,6 +3,10 @@
 "use strict";
 const C=window.HUB_CONFIG,BRAND=C.BRAND,TAGS=C.TAGS,MAX=C.MAX||500;
 const ready=!C.SUPABASE_URL.includes("YOUR-PROJECT"),sb=ready?supabase.createClient(C.SUPABASE_URL,C.SUPABASE_KEY):null;
+/* Imported listings without a postal code store "N/A"; never show that. */
+const pcOf=c=>c&&c!=="N/A"?c:"";
+/* "Near me" on the feed: the events search distance, or 50 km when that is set to Anywhere. */
+const feedKm=()=>Loc.radius>0?Loc.radius:50;
 const USERNAME_RE=/^[A-Za-z0-9_.-]{2,30}$/,USERNAME_HELP="Usernames can use letters, numbers, dots, dashes and underscores (2 to 30 characters).";
 let db={me:null,mfaPending:false,users:[],posts:[],teams:[],msgs:[],notifs:[]},routeArg=null,focusEvent=null,route="feed",viewUid=null,chatUid=null,authMode="login",authWhy="",authReturn="feed",q="",openC={},ch,rt;
 const T=s=>new Date(s).getTime(),rid=()=>crypto.randomUUID();
@@ -19,8 +23,8 @@ async function pull(){
  const bad=r.find(x=>x.error);if(bad)throw bad.error;
  const [pr,po,co,fo,gr,gm,li=[],ms=[],nf=[]]=r.map(x=>x.data);
  db.users=pr.map(u=>({id:u.id,name:u.username,bio:u.bio||"",rep:u.rep||0,following:fo.filter(f=>f.follower===u.id).map(f=>f.followee)}));
- db.posts=po.map(p=>({id:p.id,uid:p.user_id,tag:p.tag,text:p.body,t:T(p.created_at),score:p.score||0,fid:p.field_id||null,code:p.postal_code||"",lat:p.lat==null?null:p.lat,lng:p.lng==null?null:p.lng,my:(li.find(v=>v.post_id===p.id)||{value:0}).value,
-  comments:co.filter(c=>c.post_id===p.id).sort((a,b)=>T(a.created_at)-T(b.created_at)).map(c=>({uid:c.user_id,x:c.body}))}));
+ db.posts=po.map(p=>({id:p.id,uid:p.user_id,tag:p.tag,text:p.body,t:T(p.created_at),score:p.score||0,fid:p.field_id||null,code:p.postal_code||"",lat:p.lat==null?null:p.lat,lng:p.lng==null?null:p.lng,my:(li.find(v=>v.post_id===p.id)||{value:0}).value,edited:!!p.edited_at,
+  comments:co.filter(c=>c.post_id===p.id).sort((a,b)=>T(a.created_at)-T(b.created_at)).map(c=>({id:c.id,uid:c.user_id,x:c.body,edited:!!c.edited_at}))}));
  db.teams=gr.map(g=>({id:g.id,name:g.name,about:g.about||"",owner:g.owner,members:gm.filter(m=>m.group_id===g.id).map(m=>m.user_id)}));
  db.msgs=ms.map(m=>({id:m.id,from:m.sender,to:m.recipient,x:m.body,t:T(m.created_at),read:!!m.read_at}));
  db.notifs=nf.map(n=>({id:n.id,to:n.user_id,from:n.actor_id,text:n.text,t:T(n.created_at),read:n.read}));
@@ -28,6 +32,11 @@ async function pull(){
 function flash(m){const e=document.createElement("div");e.setAttribute("role","status");e.textContent=m;e.style.cssText="position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);max-width:90vw;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:6px;z-index:20;font-weight:600";document.body.appendChild(e);setTimeout(()=>e.remove(),4500)}
 const resync=r=>{console.warn("save failed",r.error);pull().then(()=>render())};
 const fix=r=>{if(r.error){flash("That didn’t save. Refreshing your data.");resync(r)}};
+const saved=r=>fix(r.error||(r.data&&r.data.length)?r:{error:{message:"No row changed."}});
+const editP={},editC={};
+/* Editing needs migration 0024 (posts.edited_at); until it is applied the Edit buttons stay hidden. */
+let canEdit=null;
+pullHooks.push(async()=>{if(canEdit===null){const r=await sb.from("posts").select("edited_at").limit(1);canEdit=!r.error}});
 const vfix=r=>{if(r.error){resync(r);flash(r.error.message.includes("Vote limit")?r.error.message:"Could not save your vote.")}};
 const api={
  user:id=>db.users.find(u=>u.id===id),
@@ -51,7 +60,11 @@ const api={
   if(nv===0)sb.from("votes").delete().match(k).then(after);
   else if(old===0)sb.from("votes").insert({post_id:p.id,value:nv}).then(after);
   else sb.from("votes").update({value:nv}).match(k).then(after)},
- comment(p,x){p.comments.push({uid:db.me,x});sb.from("comments").insert({post_id:p.id,body:x}).then(fix)},
+ comment(p,x){const id=rid();p.comments.push({id,uid:db.me,x});sb.from("comments").insert({id,post_id:p.id,body:x}).then(fix)},
+ /* Edits: an update that matches no row (not yours, or not signed in) comes back empty rather than as an error. */
+ editPost(p,body,tag){p.text=body;if(tag)p.tag=tag;p.edited=true;sb.from("posts").update(tag?{body,tag}:{body}).eq("id",p.id).select("id").then(saved)},
+ editComment(m,x){m.x=x;m.edited=true;sb.from("comments").update({body:x}).eq("id",m.id).select("id").then(saved)},
+ delComment(p,m){p.comments=p.comments.filter(c=>c!==m);sb.from("comments").delete().eq("id",m.id).then(fix)},
  del(id){db.posts=db.posts.filter(p=>p.id!==id);sb.from("posts").delete().eq("id",id).then(fix)},
  follow(u){const f=api.me().following,k={follower:db.me,followee:u.id};
   if(f.includes(u.id)){f.splice(f.indexOf(u.id),1);sb.from("follows").delete().match(k).then(fix)}else{f.push(u.id);sb.from("follows").insert(k).then(fix)}},
@@ -85,7 +98,7 @@ const h=(tag,p,kids)=>{const e=document.createElement(tag);
  for(const k in p||{}){const v=p[k];if(v==null||v===false)continue;
   if(k==="class")e.className=v;else if(k==="text")e.textContent=v;else if(k.slice(0,2)==="on")e[k]=v;else e.setAttribute(k,v===true?"":v)}
  (kids||[]).forEach(c=>{if(c!=null&&c!==false)e.appendChild(typeof c==="string"?document.createTextNode(c):c)});return e};
-const ago=t=>{const m=Math.max(1,Math.round((Date.now()-t)/6e4));if(m<60)return m+" min ago";const x=Math.round(m/60);return x<24?x+" h ago":Math.round(x/24)+" d ago"};
+const ago=t=>{const m=Math.round((Date.now()-t)/6e4);if(m<1)return "just now";if(m<60)return m+" min ago";const x=Math.round(m/60);return x<24?x+" h ago":Math.round(x/24)+" d ago"};
 const empty=t=>h("div",{class:"empty",text:t});
 const chip=(l,on,fn)=>h("button",{class:"chip",type:"button","aria-pressed":String(on),onclick:fn},[l]);
 /* Keeps forms and input boxes out of the way until someone asks for them. The panel is built once and then shown or hidden,
@@ -166,16 +179,34 @@ function postCard(p,again,opt){opt=opt||{};const own=p.uid===db.me;
   h("span",{class:"vote",role:"group","aria-label":"Like or dislike"},[vb(1,"Like","Like"),h("b",{class:"score",text:String(p.score),"aria-label":"Score "+p.score}),
    vb(-1,"Dislike","Dislike. Dislike two posts by the same person and their posts leave your feed for 30 days.")]),
   h("button",{class:"act",onclick:()=>{openC[p.id]=!openC[p.id];again()}},["Comments ("+p.comments.length+")"])]);
- if(own){acts.appendChild(h("span",{class:"sp"}));acts.appendChild(h("button",{class:"act",onclick:()=>{api.del(p.id);again()}},["Delete"]))}
- const c=h("article",{class:"card post"},[h("header",{},[avatar(p.uid),h("div",{class:"who"},[nameBtn(p.uid),h("small",{text:ago(p.t)})]),h("span",{class:"sp"}),h("span",{class:"tag",text:p.tag})]),h("p",{class:"body",text:p.text}),p.fid&&!opt.noField?fieldBlock(p):null,acts]);
- if(openC[p.id]){const cs=h("div",{class:"comments"},p.comments.map(m=>h("div",{class:"cm"},[h("b",{text:nameOf(m.uid)+": "}),m.x])));
-  const i=h("input",{placeholder:"Add a comment","aria-label":"Comment"}),send=need("comment",()=>{const v=i.value.trim();if(v){api.comment(p,v);again()}});
+ if(own){acts.appendChild(h("span",{class:"sp"}));
+  if(canEdit)acts.appendChild(h("button",{class:"act","aria-expanded":String(!!editP[p.id]),onclick:()=>{editP[p.id]=!editP[p.id];again()}},[editP[p.id]?"Cancel edit":"Edit"]));
+  const del=h("button",{class:"act",onclick:()=>{if(del.dataset.arm){api.del(p.id);again()}else{del.dataset.arm=1;del.textContent="Click again to delete"}}},["Delete"]);acts.appendChild(del)}
+ let body=h("p",{class:"body",text:p.text});
+ if(own&&canEdit&&editP[p.id]){const ta=h("textarea",{"aria-label":"Edit your post",maxlength:String(MAX),rows:"3"}),err=h("p",{class:"err",role:"alert"});ta.value=p.text;
+  const tg=p.fid?null:h("select",{"aria-label":"Tag"},TAGS.map(t=>h("option",{value:t,text:t,selected:t===p.tag?true:null})));
+  const save=()=>{const v=ta.value.trim();if(!v){err.textContent="A post needs some text.";return}if(v.length>MAX){err.textContent="Keep it to "+MAX+" characters.";return}
+   api.editPost(p,v,tg?tg.value:null);editP[p.id]=false;flash("Post updated");again()};
+  body=h("div",{class:"cf"},[ta,tg,h("div",{class:"row"},[h("button",{class:"btn",type:"button",onclick:save},["Save changes"]),h("button",{class:"chip",type:"button",onclick:()=>{editP[p.id]=false;again()}},["Cancel"])]),err])}
+ const c=h("article",{class:"card post"},[h("header",{},[avatar(p.uid),h("div",{class:"who"},[nameBtn(p.uid),h("small",{text:ago(p.t)+(p.edited?" · edited":"")})]),h("span",{class:"sp"}),h("span",{class:"tag",text:p.tag})]),body,p.fid&&!opt.noField?fieldBlock(p):null,acts]);
+ if(openC[p.id]){const cs=h("div",{class:"comments"},p.comments.map(m=>commentRow(p,m,again)));
+  const i=h("input",{placeholder:"Add a comment","aria-label":"Comment",maxlength:String(MAX)}),send=need("comment",()=>{const v=i.value.trim();if(v){api.comment(p,v);openBox["cm:"+p.id]=false;again()}});
   i.onkeydown=e=>{if(e.key==="Enter")send()};cs.appendChild(reveal("cm:"+p.id,"Add a comment",()=>h("div",{class:"cf"},[i,h("button",{class:"btn",onclick:send},["Reply"])]),{focus:"input",hide:"Cancel"}));c.appendChild(cs)}
  return c}
+/* One comment; your own can be edited or deleted. */
+function commentRow(p,m,again){const own=m.uid===db.me&&!!m.id;
+ if(own&&canEdit&&editC[m.id]){const i=h("input",{"aria-label":"Edit your comment",maxlength:String(MAX),value:m.x}),err=h("p",{class:"err",role:"alert"});
+  const save=()=>{const v=i.value.trim();if(!v){err.textContent="A comment needs some text.";return}api.editComment(m,v);editC[m.id]=false;again()};
+  i.onkeydown=e=>{if(e.key==="Enter")save();if(e.key==="Escape"){editC[m.id]=false;again()}};
+  return h("div",{class:"cm"},[h("div",{class:"cf"},[i,h("button",{class:"btn",type:"button",onclick:save},["Save"]),h("button",{class:"chip",type:"button",onclick:()=>{editC[m.id]=false;again()}},["Cancel"])]),err])}
+ const row=h("div",{class:"cm"},[h("b",{text:nameOf(m.uid)+": "}),m.x,m.edited?h("small",{class:"fine",text:" (edited)"}):null]);
+ if(own){const del=h("button",{class:"act",type:"button","aria-label":"Delete your comment",onclick:()=>{if(del.dataset.arm){api.delComment(p,m);again()}else{del.dataset.arm=1;del.textContent="Click again to delete"}}},["Delete"]);
+  row.append(" ",canEdit?h("button",{class:"act",type:"button","aria-label":"Edit your comment",onclick:()=>{editC[m.id]=true;again()}},["Edit"]):"",del)}
+ return row}
 function fieldBlock(p){const f=(db.fields||[]).find(x=>x.id===p.fid);
  if(!f)return h("p",{class:"fine",text:"This field is no longer available."});
  const d=typeof dist==="function"?dist(f):null;
- return h("div",{class:"row fieldblk"},[h("div",{class:"who"},[f.name,h("small",{text:[f.city,f.code].filter(Boolean).join(", ")+(d!=null?" · "+Math.round(d)+" km away":"")})]),h("span",{class:"sp"}),
+ return h("div",{class:"row fieldblk"},[h("div",{class:"who"},[f.name,h("small",{text:[f.city,pcOf(f.code)].filter(Boolean).join(", ")+(d!=null?" · "+Math.round(d)+" km away":"")})]),h("span",{class:"sp"}),
   h("button",{class:"chip",onclick:()=>{curField=f.id;curMap=null;fieldMode="view";go("maps")}},["View map"])])}
 /* A field post the community has downvoted to -5 or below is hidden from everyone except its owner and admins. */
 const hiddenPost=p=>!!p.fid&&p.score<=-5&&p.uid!==db.me&&!(db.isAdmin);
@@ -200,11 +231,11 @@ const guestBanner=()=>h("section",{class:"card"},[h("div",{class:"who"},["You’
 registerView("feed","Feed",()=>{let tag=TAGS[0],flt="All",area="all";const w=h("div"),ta=h("textarea",{placeholder:"What’s on your mind? Share an update, ask a question, or organize a meetup.","aria-label":"Post text"}),
  cnt=h("span",{class:"count",text:"0 / "+MAX}),go2=h("button",{class:"btn",disabled:true},["Post"]),picks=h("div",{class:"row"}),fl=h("div",{class:"filters"}),list=h("div");
  const dp=()=>{picks.innerHTML="";TAGS.forEach(t=>picks.appendChild(chip(t,t===tag,()=>{tag=t;dp()})))};
- const near=p=>{if(area!=="near"||!Loc.has())return true;if(p.lat==null)return false;return Loc.radius<=0||Geo.km(Loc.lat,Loc.lng,p.lat,p.lng)<=Loc.radius},
+ const near=p=>{if(area!=="near"||!Loc.has())return true;if(p.lat==null)return false;return Geo.km(Loc.lat,Loc.lng,p.lat,p.lng)<=feedKm()},
   dl=()=>postList(list,()=>db.posts.filter(p=>(flt==="All"||p.tag===flt)&&near(p)&&!hiddenAuthor(p.uid))),
   df=()=>{fl.innerHTML="";["All",...TAGS,"Field"].forEach(t=>fl.appendChild(chip(t,t===flt,()=>{flt=t;df();dl()})));
    fl.appendChild(h("span",{class:"sp"}));fl.appendChild(chip("Everywhere",area==="all",()=>{area="all";df();dl()}));
-   fl.appendChild(chip(Loc.has()?"Near "+Loc.label()+" ("+(Loc.radius>0?Loc.radius+" km":"anywhere")+")":"Near me",area==="near",()=>{if(!Loc.has()){flash("Set your postal or ZIP code on the Events tab first.");go("events");return}area="near";df();dl()}))};
+   fl.appendChild(chip(Loc.has()?"Near "+Loc.label()+" ("+feedKm()+" km)":"Near me",area==="near",()=>{if(!Loc.has()){flash("Set your postal or ZIP code on the Events tab first.");go("events");return}area="near";df();dl()}))};
  ta.oninput=()=>{const n=ta.value.length;cnt.textContent=n+" / "+MAX;cnt.className="count"+(n>MAX?" over":"");go2.disabled=!ta.value.trim()||n>MAX};
  go2.onclick=()=>{api.addPost(tag,ta.value.trim());ta.value="";ta.oninput();dl()};
  w.appendChild(db.me?reveal("post","New post",()=>h("section",{class:"card"},[ta,picks,h("div",{class:"row"},[cnt,h("span",{class:"sp"}),go2])]),{primary:true,focus:"textarea",hide:"Cancel"}):guestBanner());dp();df();dl();w.appendChild(fl);const hn=db.me?hiddenNote():null;if(hn)w.appendChild(hn);w.appendChild(list);return w},{pos:10});
