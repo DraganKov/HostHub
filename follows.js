@@ -6,7 +6,15 @@ db.follows=[];
 pullHooks.push(async()=>{if(!db.me){db.follows=[];return}
  const r=await sb.from("field_follows").select("field_id,email,sms,created_at");if(r.error){db.follows=[];return}
  db.follows=r.data.map(x=>({fieldId:x.field_id,email:!!x.email,sms:!!x.sms,t:T(x.created_at)}))});
-const NETWORK={announcement:"Announcement",youtube:"YouTube",bluesky:"Bluesky",mastodon:"Mastodon",rss:"Website",x:"X"};
+const NETWORK={announcement:"Announcement",shared:"Shared",youtube:"YouTube",bluesky:"Bluesky",mastodon:"Mastodon",rss:"Website",x:"X"};
+/* Shared news is named after the site it links to. */
+function sharedFrom(u){let x="";try{x=new URL(u).hostname.toLowerCase().replace(/^(www|m|mobile|web)\./,"")}catch(e){return "the web"}
+ const named=[[/(^|\.)(facebook\.com|fb\.com|fb\.watch)$/,"Facebook"],[/(^|\.)instagram\.com$/,"Instagram"],[/(^|\.)tiktok\.com$/,"TikTok"],[/(^|\.)(youtube\.com|youtu\.be)$/,"YouTube"],
+  [/(^|\.)(x\.com|twitter\.com)$/,"X"],[/(^|\.)threads\.(net|com)$/,"Threads"],[/(^|\.)reddit\.com$/,"Reddit"],[/(^|\.)discord\.(gg|com)$/,"Discord"]];
+ for(const [re,n] of named)if(re.test(x))return n;return x||"the web"}
+let pendingShares=null,pendingAsked=null;
+function loadPending(force){if(!db.me){pendingShares=[];return}if(pendingAsked===db.me&&!force)return;pendingAsked=db.me;
+ sb.rpc("field_shares_pending").then(r=>{pendingShares=r.error?[]:(r.data||[]);render()})}
 const SOURCE_KINDS={
  youtube:{name:"YouTube channel",ph:"youtube.com/@yourfield",help:"Paste the channel’s address or its @handle. New videos show up here within about half an hour."},
  bluesky:{name:"Bluesky",ph:"yourfield.bsky.social",help:"Enter the account’s handle. Reposts and replies are left out."},
@@ -33,7 +41,10 @@ Object.assign(api,{
  async removePost(fid,id){const r=await sb.rpc("field_post_remove",{p_id:id});if(r.error)return r.error.message;delete feedCache[fid];return null},
  async addSource(fid,kind,input){const r=await sb.rpc("field_source_add",{p_field:fid,p_kind:kind,p_input:input});if(r.error)return r.error.message;loadSources(fid,true);return null},
  async removeSource(fid,id){const r=await sb.rpc("field_source_remove",{p_id:id});if(r.error)return r.error.message;loadSources(fid,true);delete feedCache[fid];return null},
- async checkSource(fid,id){const r=await sb.rpc("field_source_check_now",{p_id:id});if(r.error)return r.error.message;return null}});
+ async checkSource(fid,id){const r=await sb.rpc("field_source_check_now",{p_id:id});if(r.error)return r.error.message;return null},
+ async share(fid,url,text){const r=await sb.rpc("field_share",{p_field:fid,p_url:url,p_text:text});if(r.error)return{error:r.error.message};delete feedCache[fid];return r.data},
+ async review(fid,id,ok){const r=await sb.rpc("field_share_review",{p_id:id,p_approve:ok});if(r.error)return r.error.message;delete feedCache[fid];
+  if(Array.isArray(pendingShares))pendingShares=pendingShares.filter(x=>x.id!==id);return null}});
 const twoStep=(label,fn,cls)=>{const b=h("button",{class:cls||"chip",type:"button",onclick:async()=>{if(!b.dataset.arm){b.dataset.arm=1;b.textContent="Click again to confirm";return}b.disabled=true;await fn();b.disabled=false}},[label]);return b};
 const safeHref=u=>typeof u==="string"&&/^https?:\/\/\S+$/.test(u)?u:null;
 const fmtDay=t=>new Date(t).toLocaleDateString(undefined,{month:"short",day:"numeric",year:new Date(t).getFullYear()===new Date().getFullYear()?undefined:"numeric"});
@@ -60,6 +71,7 @@ function followBar(f){if(!f.published)return null;loadCount(f.id);
 function fieldFeed(f){if(!f.published&&!canManage(f))return null;loadFeed(f.id);const mg=canManage(f);if(mg)loadSources(f.id);
  const w=h("section",{class:"ffeed"},[h("h2",{text:"Latest from "+f.name})]);
  if(mg)w.appendChild(ownerFeedTools(f));
+ if(db.me&&f.published)w.appendChild(shareBox(f,mg));
  const c=feedCache[f.id];
  if(!c||c.posts===null)w.appendChild(h("p",{class:"fine",text:"Loading…"}));
  else if(c.posts.error)w.appendChild(h("p",{class:"err",text:"Couldn’t load the posts. "+c.posts.error}));
@@ -77,17 +89,39 @@ function fieldFeed(f){if(!f.published&&!canManage(f))return null;loadFeed(f.id);
  const links=[["Instagram",f.ig],["Discord",f.dc]].map(([l,u])=>{const s=safeHref(u);return s?h("a",{class:"chip",href:s,target:"_blank",rel:"noopener noreferrer nofollow"},[l]):null}).filter(Boolean);
  if(links.length)w.appendChild(h("div",{class:"row"},[h("small",{class:"fine",text:"Also on"}),...links]));
  return w}
-function postCard2(p,f,mg,showField){const t=Date.parse(p.posted_at),net=NETWORK[p.kind]||"Post",link=safeHref(p.url);
+function postCard2(p,f,mg,showField){const t=Date.parse(p.posted_at),link=safeHref(p.url),net=p.kind==="shared"?"From "+sharedFrom(p.url||""):NETWORK[p.kind]||"Post";
  const head=[h("span",{class:"stat"+(p.kind==="announcement"?" good":""),text:net}),h("small",{class:"fine",text:(showField?f.name+" · ":"")+ago(t)+" · "+fmtDay(t)})];
  const card=h("article",{class:"card fpost"},[h("div",{class:"row",style:"margin:0"},head)]);
  if(p.title)card.appendChild(h("div",{class:"ftitle",text:p.title}));
  if(p.body){const body=p.body.length>600?p.body.slice(0,597)+"…":p.body;card.appendChild(h("p",{class:"body",text:body}))}
  const act=h("div",{class:"row",style:"margin:0"});
- if(link)act.appendChild(h("a",{class:"chip",href:link,target:"_blank",rel:"noopener noreferrer nofollow"},["Open on "+(p.kind==="rss"?"their website":net)]));
+ if(link)act.appendChild(h("a",{class:"chip",href:link,target:"_blank",rel:"noopener noreferrer nofollow"},["Open on "+(p.kind==="rss"?"their website":p.kind==="shared"?sharedFrom(link):net)]));
  if(showField)act.appendChild(h("button",{class:"chip",type:"button",onclick:()=>openField(f.id)},["Open "+f.name]));
- if(mg)act.appendChild(twoStep(p.kind==="announcement"?"Delete":"Hide from this page",async()=>{const e=await api.removePost(f.id,p.id);if(e){flash(e);return}flash(p.kind==="announcement"?"Deleted":"Hidden");loadFeed(f.id);render()}));
+ const del=p.kind==="announcement"||p.kind==="shared";
+ if(mg)act.appendChild(twoStep(del?"Delete":"Hide from this page",async()=>{const e=await api.removePost(f.id,p.id);if(e){flash(e);return}flash(del?"Deleted":"Hidden");loadFeed(f.id);render()}));
  if(act.childNodes.length)card.appendChild(act);return card}
-function ownerFeedTools(f){const w=h("div",{});if(typeof askSiteNotify==="function")askSiteNotify();
+/* Anyone signed in can pass on news about a field from Facebook, Instagram or anywhere else; the owner approves it. */
+function shareBox(f,mg){return reveal("share:"+f.id,"Share news about this field",close=>{
+ const url=h("input",{"aria-label":"Link to the post",type:"url",maxlength:"500",placeholder:"https://www.facebook.com/…/posts/…",spellcheck:"false"}),
+  tx=h("textarea",{"aria-label":"What it’s about",maxlength:"1000",rows:"3",placeholder:"In a line or two, what’s the news? For example: Night game on the 20th, 40 spots, sign-up on their page."}),err=h("p",{class:"err",role:"alert"});
+ const go1=h("button",{class:"btn",type:"button",onclick:async()=>{err.textContent="";if(!url.value.trim()){err.textContent="Paste the link to the post.";return}
+  if(tx.value.trim().length<5){err.textContent="Say in a line or two what the post is about.";return}
+  go1.disabled=true;const r=await api.share(f.id,url.value.trim(),tx.value.trim());go1.disabled=false;if(r.error){err.textContent=r.error;return}
+  flash(r.pending?"Thanks. It shows here once the field’s owner approves it.":"Shared. Followers will hear about it in their daily email.");close();loadFeed(f.id)}},["Share"]);
+ return h("div",{},[h("p",{class:"fine",text:"Saw something on Facebook, Instagram or elsewhere? Paste the link and say what it’s about. "+(mg?"As the field’s manager, yours goes up straight away.":"The field’s owner checks it before it appears.")+" Followers get it in their daily email, and the hub’s own accounts may pass it on."}),
+  field("Link to the post",url),field("What it’s about",tx),err,go1])},{focus:"input",hide:"Cancel"})}
+function reviewList(list,showField){const box=h("div",{});
+ list.forEach(x=>{const link=safeHref(x.url),err=h("p",{class:"err",role:"alert"});
+  const ok=h("button",{class:"btn",type:"button",onclick:async()=>{ok.disabled=true;const e=await api.review(x.field_id,x.id,true);ok.disabled=false;if(e){err.textContent=e;return}flash("Approved. It’s in the feed now.");render()}},["Approve"]);
+  box.appendChild(h("div",{class:"card fpost"},[h("div",{class:"row",style:"margin:0"},[h("span",{class:"stat",text:"From "+sharedFrom(x.url||"")}),
+    h("small",{class:"fine",text:(showField?x.field_name+" · ":"")+"shared by "+(x.shared_by||"a member")+" · "+ago(Date.parse(x.created_at))})]),
+   h("p",{class:"body",text:x.body}),
+   h("div",{class:"row",style:"margin:0"},[link?h("a",{class:"chip",href:link,target:"_blank",rel:"noopener noreferrer nofollow"},["Check the original"]):null,ok,
+    twoStep("Reject",async()=>{const e=await api.review(x.field_id,x.id,false);if(e){err.textContent=e;return}flash("Rejected");render()})]),err]))});
+ return box}
+function ownerFeedTools(f){const w=h("div",{});if(typeof askSiteNotify==="function")askSiteNotify();loadPending();
+ const pend=(pendingShares||[]).filter(x=>x.field_id===f.id);
+ if(pend.length)w.appendChild(reveal("pending:"+f.id,"Shared news waiting for you ("+pend.length+")",()=>reviewList(pend,false),{hide:"Hide"}));
  w.appendChild(reveal("announce:"+f.id,"Post an announcement",close=>{const ti=h("input",{"aria-label":"Title (optional)",maxlength:"120",placeholder:"Title (optional), like “Closed this Sunday”"}),
    bo=h("textarea",{"aria-label":"Announcement",maxlength:"2000",rows:"4",placeholder:"What should followers know?"}),err=h("p",{class:"err",role:"alert"});
   const go1=h("button",{class:"btn",type:"button",onclick:async()=>{err.textContent="";const b=bo.value.trim();if(b.length<5){err.textContent="Write a little more (at least 5 characters).";return}
@@ -134,3 +168,10 @@ registerView("following","Following",()=>{const w=h("div");
  else if(!followFeed.length)w.appendChild(empty("Nothing posted yet by the fields you follow."));
  else followFeed.forEach(p=>{const f=db.fields.find(y=>y.id===p.field_id);if(f)w.appendChild(postCard2(p,f,false,true))});
  return w},{auth:true,pos:42});
+
+/* On your profile: shared news waiting for review at the fields you manage (every field, for admins). */
+profileSections.push(function pendingCard(){if(!db.me||viewUid&&viewUid!==db.me)return null;
+ if(!db.isAdmin&&!(db.fields||[]).some(f=>f.owner===db.me))return null;loadPending();
+ if(!pendingShares||!pendingShares.length)return null;
+ const w=h("section",{class:"card",id:"shared-review"},[h("div",{class:"who"},["Shared news waiting for review",h("small",{text:"Members passed these on from other sites. Check the original, then approve or reject."})])]);
+ w.appendChild(reviewList(pendingShares,true));return w});

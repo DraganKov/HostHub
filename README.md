@@ -105,3 +105,15 @@ Texts from followed fields are capped at 3 a day per person. Every follow email 
 **Facebook and Instagram** can't be read by other sites without Meta's app review. Instead, the field page offers the field's Facebook timeline through Facebook's own page plugin, loaded only when someone clicks "Show its Facebook posts" (so Facebook isn't contacted otherwise). Instagram and Discord show as links. Reddit stopped offering feeds in November 2026, so it can't be added.
 
 **X (optional).** X charges per post read. To allow X accounts, add an `X_BEARER_TOKEN` secret to the edge functions; until then the option isn't shown.
+
+## The hub's own accounts, and shared news
+Migration `0021_central_accounts.sql`; posters in `supabase/functions/notify/social.ts`; `socialposts.js` and `follows.js`.
+
+**The hub's own accounts.** Under "Post my events to social media" on their profile, admins connect the hub's accounts ("The hub's own account") and tick what each one posts: new events, field announcements, and field news (posts read from fields' accounts, and news members share). News is capped at 25 posts a day per account. Supported: Discord, Telegram, Mastodon, Bluesky, a webhook, and now a **Facebook Page**, **Instagram**, **Threads** and **X**. Step-by-step setup notes are shown in the form for each. Members can use the new kinds for their own connections too.
+- Facebook Page: a Page ID and a long-lived Page access token (`pages_manage_posts`), from a Meta app switched to Live.
+- Instagram: a professional account linked to a Facebook Page; its account ID and the Page token (`instagram_content_publish`). Instagram needs a picture on every post; posts use `share/hub-card.jpg` unless the connection names its own JPEG.
+- Threads: user ID and a long-lived token (`threads_content_publish`). These tokens last 60 days, so reconnect before then.
+- X: the app's API Key and Secret plus an Access Token and Secret with Read and Write permission. X charges per post (about $0.015, or $0.20 if the post has a link, December 2026), so the link is left out unless the connection asks for it.
+- `META_GRAPH_VERSION` (optional secret, like `v26.0`) picks the Facebook Graph API version.
+
+**Shared news.** Facebook and Instagram can't be read automatically, so any verified member can share a post about a field from the field's page ("Share news about this field": a link and a line about it). The field's owner approves it from the field page (admins, for listings they hold); everyone who can review also sees the queue on their profile. Approved news shows in the field's feed as "From Facebook", "From Instagram" and so on, goes to followers in their daily email, and to the hub's accounts set to post field news. Owners' and admins' own shares go up straight away.

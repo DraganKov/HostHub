@@ -125,6 +125,19 @@ const hostOf = (url: string) => {
 // ---------- email ----------
 export interface FPost { id: string; field_id: string; field_name?: string; kind: string; url?: string | null; title?: string; body?: string; posted_at?: string }
 export const NETWORK: Record<string, string> = { youtube: "YouTube", bluesky: "Bluesky", mastodon: "Mastodon", rss: "their website", x: "X", announcement: "Airsoft Hub" };
+// Where a post lives, in words. Shared news is named after the site it links to.
+export function netName(p: { kind: string; url?: string | null }): string {
+  if (p.kind !== "shared") return NETWORK[p.kind] ?? "the web";
+  let h = "";
+  try {
+    h = new URL(String(p.url ?? "")).hostname.toLowerCase().replace(/^(www|m|mobile)\./, "");
+  } catch { /* not a link */ }
+  const named: [RegExp, string][] = [[/(^|\.)(facebook\.com|fb\.com|fb\.watch)$/, "Facebook"], [/(^|\.)instagram\.com$/, "Instagram"],
+    [/(^|\.)tiktok\.com$/, "TikTok"], [/(^|\.)(youtube\.com|youtu\.be)$/, "YouTube"], [/(^|\.)(x\.com|twitter\.com)$/, "X"],
+    [/(^|\.)threads\.(net|com)$/, "Threads"], [/(^|\.)reddit\.com$/, "Reddit"], [/(^|\.)discord\.(gg|com)$/, "Discord"]];
+  for (const [re, name] of named) if (re.test(h)) return name;
+  return h || "the web";
+}
 const postLine = (p: FPost) => oneLine(p.title || "") || clip(oneLine(p.body || ""), 140) || "New post";
 interface Mail {
   subject: string; preheader: string; heading: string; paras: (string | null | false | undefined)[];
@@ -334,7 +347,7 @@ export function renderEmail(j: Job, now = Date.now()): Email {
       const fname = oneLine(ps.field_name || "");
       if (fname && fname !== last) t.push(fname, "-".repeat(Math.min(fname.length, 40)));
       last = fname;
-      t.push(`${postLine(ps)} (on ${NETWORK[ps.kind] ?? "the web"})`);
+      t.push(`${postLine(ps)} (on ${netName(ps)})`);
       if (ps.title && ps.body) t.push(clip(oneLine(ps.body), 200));
       if (ps.url && /^https?:\/\//.test(ps.url)) t.push(ps.url);
       t.push("");
@@ -368,7 +381,7 @@ export function renderEmail(j: Job, now = Date.now()): Email {
       body += `<div style="margin:0 0 12px;padding:10px 12px;border:1px solid #e3e5e8;border-radius:6px">` +
         `<div style="font-weight:700">${esc(postLine(ps))}</div>` +
         (ps.title && ps.body ? `<div style="color:#3d434b;margin-top:4px">${esc(clip(oneLine(ps.body), 200))}</div>` : "") +
-        `<div style="margin-top:6px;font-size:13px;color:#5f6670">On ${esc(NETWORK[ps.kind] ?? "the web")}${link ? ` &middot; <a href="${esc(link)}" style="color:#c2410c">Open it</a>` : ""}</div></div>`;
+        `<div style="margin-top:6px;font-size:13px;color:#5f6670">On ${esc(netName(ps))}${link ? ` &middot; <a href="${esc(link)}" style="color:#c2410c">Open it</a>` : ""}</div></div>`;
     }
   }
   if (m.cta) {
@@ -490,7 +503,7 @@ export function renderSocial(j: Job): Post {
     const url = post.url && /^https?:\/\//.test(post.url) ? post.url : links(j).field(String(f.id ?? post.field_id ?? ""));
     return {
       kind: "field_post", title: `${fn}: ${postLine(post)}`,
-      when: post.kind === "announcement" ? `Update from ${fn}` : `${fn} posted on ${NETWORK[post.kind] ?? "the web"}`,
+      when: post.kind === "announcement" ? `Update from ${fn}` : post.kind === "shared" ? `News about ${fn}, from ${netName(post)}` : `${fn} posted on ${netName(post)}`,
       place: "", price: "", description: post.title ? oneLine(post.body || "") : "", url, startsAt: post.posted_at ?? null, tags, site,
       event: { field_id: f.id ?? post.field_id, field_name: fn, post_id: post.id, network: post.kind, title: post.title ?? "", body: post.body ?? "", url, posted_at: post.posted_at ?? null },
     };
