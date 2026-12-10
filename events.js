@@ -34,13 +34,13 @@ const icsFold=l=>{const out=[];while(l.length>73){out.push(l.slice(0,73));l=" "+
 const icsDate=ms=>new Date(ms).toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"");
 function buildICS(list){const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//"+BRAND.join(" ")+"//Events//EN","CALSCALE:GREGORIAN","METHOD:PUBLISH"];
  list.forEach(e=>{L.push("BEGIN:VEVENT","UID:"+e.id+"@"+(location.host||"hub"),"DTSTAMP:"+icsDate(Date.now()),"DTSTART:"+icsDate(e.start),"DTEND:"+icsDate(e.end||e.start+2*36e5),
-  "SUMMARY:"+icsEsc(e.title),"DESCRIPTION:"+icsEsc(e.desc+(e.price?"\nPrice: "+money(e.price):"")),"LOCATION:"+icsEsc([e.venue,e.city,e.code].filter(Boolean).join(", ")),"GEO:"+e.lat+";"+e.lng);
+  "SUMMARY:"+icsEsc(e.title),"DESCRIPTION:"+icsEsc([e.desc,e.org?"Organized by "+e.org:"",e.price?"Price: "+money(e.price):"",e.link?"Details and registration: "+e.link:""].filter(Boolean).join("\n")),"LOCATION:"+icsEsc([e.venue,e.city,e.code].filter(Boolean).join(", ")),"GEO:"+e.lat+";"+e.lng);
   if(e.alarmMin!=null)L.push("BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+icsEsc(e.title),"TRIGGER:-PT"+e.alarmMin+"M","END:VALARM");
-  if(e.cancelled)L.push("STATUS:CANCELLED");L.push("END:VEVENT")});
+  if(e.link)L.push("URL:"+e.link);if(e.cancelled)L.push("STATUS:CANCELLED");L.push("END:VEVENT")});
  L.push("END:VCALENDAR");return L.map(icsFold).join("\r\n")+"\r\n"}
 const exportICS=(list,name)=>{if(!list.length){flash("No events to export.");return}download(name||"events.ics",buildICS(list),"text/calendar")};
 /* ===== Data ===== */
-const mapEvent=e=>({id:e.id,host:e.host,fieldId:e.field_id,mapId:e.map_id,title:e.title,desc:e.description||"",start:T(e.starts_at),end:e.ends_at?T(e.ends_at):null,venue:e.venue||"",code:e.postal_code,city:e.city||"",lat:e.lat,lng:e.lng,cap:e.capacity,price:e.price_cents||0,prepay:!!e.prepay_required,regCount:e.reg_count||0,cancelled:!!e.cancelled,rules:Array.isArray(e.rules)?e.rules:[],quizOn:!!e.quiz_required});
+const mapEvent=e=>({id:e.id,host:e.host,fieldId:e.field_id,mapId:e.map_id,title:e.title,desc:e.description||"",start:T(e.starts_at),end:e.ends_at?T(e.ends_at):null,venue:e.venue||"",code:e.postal_code,city:e.city||"",lat:e.lat,lng:e.lng,cap:e.capacity,price:e.price_cents||0,prepay:!!e.prepay_required,regCount:e.reg_count||0,cancelled:!!e.cancelled,rules:Array.isArray(e.rules)?e.rules:[],quizOn:!!e.quiz_required,org:e.organizer||"",source:e.source||"",link:e.link||""});
 db.events=[];db.regs=[];db.payinfo={};db.fields=[];db.maps=[];db.settings=null;db.isAdmin=false;
 pullHooks.push(async()=>{
  const since=new Date(Date.now()-90*864e5).toISOString();
@@ -96,7 +96,9 @@ Object.assign(api,{
 const openE={},regOpen={},editE={},mapOpen={};let evFilter="all",evText="",showForm=false,dupOf=null;
 const evMine=e=>db.me&&(e.host===db.me||myReg(e));
 const evEnded=e=>(e.end||e.start+12*36e5)<Date.now();
-const priceText=e=>!e.price?"Free":money(e.price)+(e.prepay?" · prepay required":" · pay at the field");
+const priceText=e=>e.source?(e.price?money(e.price)+" · see the organizer":"Price on the organizer’s page"):!e.price?"Free":money(e.price)+(e.prepay?" · prepay required":" · pay at the field");
+/* A source name that looks like a website ("milsim-hub.ca") links to it. */
+const sourceLink=s=>/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(s)?h("a",{href:"https://"+s.toLowerCase()+"/",target:"_blank",rel:"noopener"},[s]):h("span",{text:s});
 const spotsText=e=>e.cap?(e.regCount>=e.cap?"Full · waitlist open":(e.cap-e.regCount)+" of "+e.cap+" spots left"):e.regCount+" registered";
 const csvCell=v=>{let s=String(v==null?"":v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
 function attendeeCSV(e){const rows=db.regs.filter(r=>r.eventId===e.id).sort((a,b)=>(a.waitlisted-b.waitlisted)||a.at-b.at);
@@ -142,12 +144,12 @@ function attendeePanel(e,again){const rs=db.regs.filter(r=>r.eventId===e.id).sor
   box.appendChild(h("p",{class:"fine",text:"People move off the waitlist automatically, oldest first, when a spot opens or you raise the capacity."}))}
  box.appendChild(msg);return box}
 function eventCard(e,again){const mine=db.me===e.host,reg=myReg(e),d=dist(e),f=db.fields.find(x=>x.id===e.fieldId),open=!!openE[e.id],ended=evEnded(e);
- const badges=[h("span",{class:"stat",text:priceText(e)}),h("span",{class:"stat",text:spotsText(e)})];
+ const badges=[h("span",{class:"stat",text:priceText(e)})];if(!e.source)badges.push(h("span",{class:"stat",text:spotsText(e)}));
  if(d!=null)badges.push(h("span",{class:"stat",text:Math.round(d)+" km away"}));
  if(e.cancelled)badges.unshift(h("span",{class:"stat bad",text:"Cancelled"}));else if(ended)badges.unshift(h("span",{class:"stat",text:"Ended"}));
  if(e.quizOn)badges.push(h("span",{class:"stat",title:"Answer 3 questions about the rules to register",text:"Rules check"}));
  if(reg)badges.unshift(h("span",{class:"stat good",text:reg.waitlisted?"On the waitlist":(reg.paid?"Registered · paid":(e.prepay?"Registered · payment pending":"Registered"))+(reg.partySize>1?" · "+reg.partySize+" spots":"")}));
- if(mine)badges.unshift(h("span",{class:"stat good",text:"You’re hosting"}));
+ if(mine)badges.unshift(h("span",{class:"stat good",text:e.source?"You listed this":"You’re hosting"}));
  const c=h("article",{class:"card ev"},[
   h("div",{class:"evtop"},[h("div",{class:"dtile","aria-hidden":"true"},[h("b",{text:new Date(e.start).toLocaleDateString(undefined,{day:"numeric"})}),h("small",{text:new Date(e.start).toLocaleDateString(undefined,{month:"short"})})]),
    h("div",{class:"evmain"},[h("button",{class:"link evt","aria-expanded":String(open),onclick:()=>{openE[e.id]=!openE[e.id];again()}},[e.title]),
@@ -156,12 +158,13 @@ function eventCard(e,again){const mine=db.me===e.host,reg=myReg(e),d=dist(e),f=d
  if(!open)return c;
  if(mine&&editE[e.id]){c.appendChild(eventForm(()=>{editE[e.id]=null;again()},{edit:e}));return c}
  c.appendChild(h("p",{class:"body",text:e.desc||"No description."}));
- const hostRow=[h("small",{class:"fine",text:"Hosted by "}),nameBtn(e.host)];
+ const hostRow=e.source?[h("small",{class:"fine"},["Organized by "+(e.org||"another organizer")+" · listed from ",sourceLink(e.source)])]:[h("small",{class:"fine",text:"Hosted by "}),nameBtn(e.host)];
  if(f)hostRow.push(h("small",{class:"fine",text:" at "}),h("button",{class:"link",onclick:()=>{curField=f.id;curMap=null;fieldMode="view";go("maps")}},[f.name]));
  c.appendChild(h("div",{class:"row",style:"margin-top:0"},hostRow));
  const rl=rulesList(e);if(rl)c.appendChild(rl);
  const act=h("div",{class:"row"});
- if(!e.cancelled&&!ended&&!mine){
+ if(!e.cancelled&&!ended&&e.source){if(e.link)act.appendChild(h("a",{class:"btn",href:e.link,target:"_blank",rel:"noopener"},["Register on the organizer’s site"]));else act.appendChild(h("small",{class:"fine",text:"Ask the organizer how to register."}))}
+ else if(!e.cancelled&&!ended&&!mine){
   if(reg){act.appendChild(h("button",{class:"btn",type:"button",onclick:()=>{regOpen[e.id]=!regOpen[e.id];again()}},["Edit my registration"]));
    act.appendChild(h("button",{class:"chip",type:"button",onclick:async()=>{const m=await api.unregister(e);if(m)flash(m);again()}},[reg.waitlisted?"Leave the waitlist":"Cancel my registration"]))}
   else act.appendChild(h("button",{class:"btn",type:"button",onclick:need("register for events",()=>{regOpen[e.id]=!regOpen[e.id];again()})},[e.cap&&e.regCount>=e.cap?"Join the waitlist":(e.price&&e.prepay?"Register ("+money(e.price)+" prepay)":"Register")]))}
@@ -172,12 +175,12 @@ function eventCard(e,again){const mine=db.me===e.host,reg=myReg(e),d=dist(e),f=d
  if(shareOpen[e.id]&&!e.cancelled&&!ended&&typeof shareMenu==="function")c.appendChild(shareMenu(e));
  if(!e.cancelled&&!ended&&typeof commutePanel==="function"){if(db.me)c.appendChild(commutePanel({key:"e:"+e.id,name:e.title,lat:e.lat,lng:e.lng,start:e.start}));else c.appendChild(h("div",{class:"row"},[h("button",{class:"chip",type:"button",onclick:need("plan your trip",()=>{})},["When should I leave?"])]))}
  if(mapOpen[e.id])c.appendChild(eventMapPanel(e));
- if(regOpen[e.id]&&!e.cancelled&&!ended&&!mine&&db.me)c.appendChild(regPanel(e,reg,again));
+ if(regOpen[e.id]&&!e.cancelled&&!ended&&!mine&&!e.source&&db.me)c.appendChild(regPanel(e,reg,again));
  const pay=db.payinfo[e.id];
  if(pay&&(mine||(reg&&!reg.waitlisted)))c.appendChild(h("div",{class:"note-box"},[h("b",{text:"Payment instructions: "}),pay]));
  if(reg&&!reg.waitlisted&&e.prepay&&!reg.paid)c.appendChild(h("p",{class:"fine",text:"Your spot is held. The host marks you as paid once they receive "+money(e.price*reg.partySize)+"."}));
  if(reg&&reg.waitlisted)c.appendChild(h("p",{class:"fine",text:"You’re on the waitlist. You’ll get a notification if a spot opens."}));
- if(mine){c.appendChild(attendeePanel(e,again));
+ if(mine){if(!e.source)c.appendChild(attendeePanel(e,again));
   const danger=h("div",{class:"row"}),btn=(l,fn)=>h("button",{class:"chip",type:"button",onclick:fn},[l]);
   const two=(label,fn)=>{const b=h("button",{class:"chip",type:"button",onclick:async()=>{if(b.dataset.arm){const m=await fn();if(m)flash(m);again()}else{b.dataset.arm=1;b.textContent="Click again to confirm"}}},[label]);return b};
   danger.appendChild(btn("Edit event",async()=>{await api.hostQuiz(e);editE[e.id]="edit";again()}));
