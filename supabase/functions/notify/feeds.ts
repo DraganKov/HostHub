@@ -111,7 +111,7 @@ export function htmlToText(s: string): string {
     .replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ")
     .replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
     .replace(/<[^>]*>/g, " "))
-    .replace(/[ \t\f\v ]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    .replace(/[ \t\f\v\xa0]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 const clipText = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 3).trimEnd() + "...");
 const httpUrl = (u: unknown) => (typeof u === "string" && /^https?:\/\/\S+$/.test(u.trim()) && u.length <= 500 ? u.trim() : null);
