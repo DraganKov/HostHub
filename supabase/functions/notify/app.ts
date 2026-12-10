@@ -15,10 +15,9 @@
 //   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_MESSAGING_SERVICE_SID (or TWILIO_FROM)
 //   Optional: TWILIO_API_KEY_SID + TWILIO_API_KEY_SECRET to send with an API key instead of the auth token.
 //   Optional: X_BEARER_TOKEN to read fields' X accounts (X charges per post read).
-//   Optional: META_GRAPH_VERSION (like v26.0) for Facebook and Instagram posting; the default is in social.ts.
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
-import { type Job, links, renderEmail, renderSms, renderSocial } from "./render.ts";
-import { GRAPH_VERSION, postBluesky, postDiscord, postFacebook, postInstagram, postMastodon, postTelegram, postThreads, postWebhook, postX, type XCreds } from "./social.ts";
+import { type Job, renderEmail, renderSms, renderSocial } from "./render.ts";
+import { postBluesky, postDiscord, postMastodon, postTelegram, postWebhook } from "./social.ts";
 import { buildIcs } from "./ics.ts";
 import { type Fetch, type Outcome, sendResend, sendTwilio } from "./providers.ts";
 import { formParams, verifySvix, verifyTwilio } from "./sigs.ts";
@@ -26,7 +25,6 @@ import { readSource, type Source } from "./feeds.ts";
 
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const SUPABASE_URL = env("SUPABASE_URL");
-const graphVersion = () => /^v[0-9]{2,3}\.0$/.test(env("META_GRAPH_VERSION")) ? env("META_GRAPH_VERSION") : GRAPH_VERSION;
 // deno-lint-ignore no-explicit-any
 let client: any = null;
 const db = () => (client ??= createClient(SUPABASE_URL, env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false, autoRefreshToken: false } }));
@@ -128,16 +126,6 @@ export async function deliver(job: Job, f: Fetch, secret: string): Promise<Outco
       case "mastodon": return postMastodon(f, sink ? base : c.instance, sink ? "TOKEN" : c.token, p, `outbox-${job.id}`, job.attempt, x);
       case "bluesky": return postBluesky(f, sink ? base : c.pds, c.handle, sink ? "PASSWORD" : c.app_password, p, job.attempt, x);
       case "webhook": return postWebhook(f, sink ? base : c.url, c.secret ?? "", p, `outbox-${job.id}`, job.attempt, x);
-      case "facebook": return postFacebook(f, sink ? base : "https://graph.facebook.com", graphVersion(), c.page_id, sink ? "TOKEN" : c.token, p, job.attempt, x);
-      case "instagram":
-        return postInstagram(f, sink ? base : "https://graph.facebook.com", graphVersion(), c.ig_user_id, sink ? "TOKEN" : c.token,
-          c.image_url || links(job).app + "share/hub-card.jpg", p, job.attempt, x);
-      case "threads": return postThreads(f, sink ? base : "https://graph.threads.net", c.user_id, sink ? "TOKEN" : c.token, p, job.attempt, x);
-      case "x": {
-        const k: XCreds = sink ? { api_key: "KEY", api_secret: "SECRET", access_token: "1-TOKEN", access_secret: "SECRET" }
-          : { api_key: c.api_key, api_secret: c.api_secret, access_token: c.access_token, access_secret: c.access_secret };
-        return postX(f, sink ? base : "https://api.x.com", { ...k, with_link: String(c.with_link) === "true" }, p, job.attempt, x);
-      }
     }
     return { status: "failed", provider: "social", detail: "Unknown kind of account." };
   }
@@ -427,10 +415,6 @@ async function handleSink(req: Request, sub: string) {
   if (sub.startsWith("/sink/discord")) return json({ id: "sink-" + crypto.randomUUID() });
   if (sub.startsWith("/sink/telegram")) return json({ ok: true, result: { message_id: 1 } });
   if (sub.startsWith("/sink/mastodon")) return json({ id: "sink-" + crypto.randomUUID() });
-  if (sub.startsWith("/sink/x/")) return json({ data: { id: String(Date.now()), text: "" } }, 201);
-  if (sub.startsWith("/sink/facebook/") || sub.startsWith("/sink/instagram/") || sub.startsWith("/sink/threads/")) {
-    return json({ id: String(Date.now()) + String(Math.floor(Math.random() * 1000)) });
-  }
   if (sub.endsWith("com.atproto.server.createSession")) return json({ accessJwt: "sink-jwt", did: "did:plc:sink" });
   if (sub.endsWith("com.atproto.repo.createRecord")) return json({ uri: "at://did:plc:sink/app.bsky.feed.post/" + crypto.randomUUID().slice(0, 8), cid: "sink" });
   return json({ ok: true, id: "sink-" + crypto.randomUUID() });

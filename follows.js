@@ -97,9 +97,11 @@ function postCard2(p,f,mg,showField){const t=Date.parse(p.posted_at),link=safeHr
  const act=h("div",{class:"row",style:"margin:0"});
  if(link)act.appendChild(h("a",{class:"chip",href:link,target:"_blank",rel:"noopener noreferrer nofollow"},["Open on "+(p.kind==="rss"?"their website":p.kind==="shared"?sharedFrom(link):net)]));
  if(showField)act.appendChild(h("button",{class:"chip",type:"button",onclick:()=>openField(f.id)},["Open "+f.name]));
+ if(typeof shareKit==="function"){const k="p:"+p.id;act.appendChild(h("button",{class:"chip",type:"button","aria-expanded":String(!!shareOpen[k]),onclick:()=>{shareOpen[k]=!shareOpen[k];render()}},[shareOpen[k]?"Hide sharing":"Share"]))}
  const del=p.kind==="announcement"||p.kind==="shared";
  if(mg)act.appendChild(twoStep(del?"Delete":"Hide from this page",async()=>{const e=await api.removePost(f.id,p.id);if(e){flash(e);return}flash(del?"Deleted":"Hidden");loadFeed(f.id);render()}));
- if(act.childNodes.length)card.appendChild(act);return card}
+ if(act.childNodes.length)card.appendChild(act);
+ if(shareOpen["p:"+p.id]&&typeof shareKit==="function")card.appendChild(shareKit(itemFromPost(p,f)));return card}
 /* Anyone signed in can pass on news about a field from Facebook, Instagram or anywhere else; the owner approves it. */
 function shareBox(f,mg){return reveal("share:"+f.id,"Share news about this field",close=>{
  const url=h("input",{"aria-label":"Link to the post",type:"url",maxlength:"500",placeholder:"https://www.facebook.com/…/posts/…",spellcheck:"false"}),
