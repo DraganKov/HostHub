@@ -16,7 +16,7 @@ const SOCIAL_KINDS={
 let socialList=null,socialAsked=false;
 function loadSocial(force){if(socialAsked&&!force)return;socialAsked=true;
  sb.rpc("social_targets_mine").then(r=>{socialList=r.error?{error:r.error.message}:(r.data||[]);if(route==="profile")render()})}
-function scopeText(t){return t.scope==="site"?"Every new event on the site":t.scope==="field"?"Events at "+(t.field_name||"your field"):"Events you host"}
+function scopeText(t){return t.scope==="site"?"Every new event on the site":t.scope==="field"?"Events and announcements at "+(t.field_name||"your field"):t.scope==="follows"?"News from the fields you follow":"Events you host"}
 
 profileSections.push(function socialCard(){if(!db.me||viewUid&&viewUid!==db.me)return null;loadSocial();
  const w=h("section",{class:"card",id:"social-posts"},[h("div",{class:"who"},["Post my events to social media",
@@ -37,7 +37,7 @@ profileSections.push(function socialCard(){if(!db.me||viewUid&&viewUid!==db.me)r
  w.appendChild(reveal("social-add","Connect an account",close=>{const err=h("p",{class:"err",role:"alert"}),box=h("div",{});
   const kind=h("select",{"aria-label":"Where to post"},Object.entries(SOCIAL_KINDS).map(([v,k])=>h("option",{value:v,text:k.name})));
   const mine=(db.fields||[]).filter(f=>f.owner===db.me);
-  const scope=h("select",{"aria-label":"Which events"},[h("option",{value:"host",text:"Events I host"}),...mine.map(f=>h("option",{value:"field:"+f.id,text:"Events at "+f.name})),
+  const scope=h("select",{"aria-label":"Which events"},[h("option",{value:"host",text:"Events I host"}),...mine.map(f=>h("option",{value:"field:"+f.id,text:"Events and announcements at "+f.name})),h("option",{value:"follows",text:"Fields I follow (their events, announcements and posts)"}),
    db.isAdmin?h("option",{value:"site",text:"Every new event on the site (admins)"}):null]);
   const label=h("input",{"aria-label":"Name for this connection (optional)",maxlength:"60",placeholder:"For example: Club Discord"});
   const inputs={},fields=h("div",{});

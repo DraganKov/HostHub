@@ -7,18 +7,21 @@
 //   POST /notify/unsub?t=...     One-click unsubscribe from the email's List-Unsubscribe header (RFC 8058)
 //   GET  /notify/unsub?t=...     Sends people to the app's unsubscribe page
 //   GET  /notify/ics?e=<id>      Calendar file for an event
+//   POST /notify/feeds           pg_cron (header x-cron-secret): read the followed fields' accounts that are due
 //   POST /notify/sink/...        Test stand-in for the providers, used while a mode is 'sink' (needs x-cron-secret)
 //
 // Secrets (Supabase dashboard > Edge Functions > Secrets). SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided.
 //   RESEND_API_KEY, RESEND_WEBHOOK_SECRET
 //   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_MESSAGING_SERVICE_SID (or TWILIO_FROM)
 //   Optional: TWILIO_API_KEY_SID + TWILIO_API_KEY_SECRET to send with an API key instead of the auth token.
+//   Optional: X_BEARER_TOKEN to read fields' X accounts (X charges per post read).
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 import { type Job, renderEmail, renderSms, renderSocial } from "./render.ts";
 import { postBluesky, postDiscord, postMastodon, postTelegram, postWebhook } from "./social.ts";
 import { buildIcs } from "./ics.ts";
 import { type Fetch, type Outcome, sendResend, sendTwilio } from "./providers.ts";
 import { formParams, verifySvix, verifyTwilio } from "./sigs.ts";
+import { readSource, type Source } from "./feeds.ts";
 
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const SUPABASE_URL = env("SUPABASE_URL");
@@ -176,6 +179,38 @@ export async function runDispatch(secret: string, f: Fetch = fetch, budgetMs = 4
   return stats;
 }
 
+// Reads the fields' accounts that are due and stores what's new. The database decides who hears about it.
+export async function runFeeds(f: Fetch = fetch, budgetMs = 45_000) {
+  const started = Date.now();
+  const stats = { read: 0, failed: 0, posts: 0 };
+  const xToken = env("X_BEARER_TOKEN");
+  await db().rpc("notif_health", { p_channel: "x", p_ready: !!xToken, p_detail: xToken ? "X API key is set." : "Add the X_BEARER_TOKEN secret to read X accounts." });
+  const opts = {
+    xToken,
+    allowPrivate: env("FEEDS_ALLOW_PRIVATE") === "1", // local tests only: lets the reader use addresses like 127.0.0.1
+    bases: { youtube: env("YOUTUBE_BASE") || undefined, bluesky: env("BSKY_BASE") || undefined, x: env("X_BASE") || undefined },
+  };
+  while (Date.now() - started < budgetMs) {
+    const { data, error } = await db().rpc("notif_feed_claim", { p_limit: 10 });
+    if (error) throw new Error("notif_feed_claim: " + error.message);
+    const list = (data ?? []) as Source[];
+    if (!list.length) break;
+    for (const s of list) {
+      const r = await readSource(s, f, opts);
+      const { data: d, error: e2 } = await db().rpc("notif_feed_done", {
+        p_source: s.id, p_ok: r.ok, p_detail: r.detail ?? null, p_resolved: r.resolved ?? null, p_etag: r.etag ?? null,
+        p_last_modified: r.lastModified ?? null, p_cursor: r.cursor ?? null, p_posts: r.posts,
+      });
+      if (e2) console.error("notif_feed_done", s.id, e2.message);
+      if (r.ok) {
+        stats.read++;
+        stats.posts += Number((d as { inserted?: number } | null)?.inserted ?? 0);
+      } else stats.failed++;
+    }
+  }
+  return stats;
+}
+
 // ---------- routes ----------
 async function cronOk(secret: string | null) {
   if (!secret) return false;
@@ -192,6 +227,20 @@ async function handleDispatch(req: Request, u: URL) {
   const rt = (globalThis as any).EdgeRuntime;
   if (rt?.waitUntil) {
     rt.waitUntil(work.catch((e: Error) => console.error("dispatch", e.message)));
+    return json({ accepted: true }, 202);
+  }
+  return json(await work);
+}
+
+async function handleFeeds(req: Request, u: URL) {
+  const secret = req.headers.get("x-cron-secret") ?? "";
+  if (!(await cronOk(secret))) return json({ error: "Forbidden" }, 403);
+  const work = runFeeds();
+  if (u.searchParams.get("wait") === "1") return json(await work);
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) {
+    rt.waitUntil(work.catch((e: Error) => console.error("feeds", e.message)));
     return json({ accepted: true }, 202);
   }
   return json(await work);
@@ -376,6 +425,7 @@ export async function handler(req: Request): Promise<Response> {
   const sub = subPath(u.pathname);
   try {
     if (req.method === "POST" && sub === "/dispatch") return await handleDispatch(req, u);
+    if (req.method === "POST" && sub === "/feeds") return await handleFeeds(req, u);
     if (req.method === "POST" && sub === "/resend") return await handleResend(req);
     if (req.method === "POST" && sub === "/twilio/status") return await handleTwilioStatus(req, sub, u);
     if (req.method === "POST" && sub === "/twilio/inbound") return await handleTwilioInbound(req, sub, u);

@@ -123,7 +123,10 @@ function fieldForm(done){const nm=h("input",{"aria-label":"Field name",maxlength
  return h("section",{class:"card"},[h("div",{class:"who"},["Add a field or store"]),h("p",{class:"fine",text:"You’ll be the field owner. Next you’ll draw the playing area and can add game-mode maps. Nothing is public until you publish, which posts it to the feed for your postal or ZIP code. Stores skip the playing area."}),field("Type",kd),field("Name",nm),field("About",ab),field("Postal or ZIP code",pc),field("Address",ad),field("Website",wb),err,
   h("div",{class:"row",style:"margin-top:0"},[b,h("button",{class:"chip",onclick:done},["Cancel"])])])}
 registerView("maps","Maps",()=>{if(activeMap){try{activeMap.remove()}catch(e){}activeMap=null}
- const f=db.fields.find(x=>x.id===curField);if(f)return fieldView(f);
+ const f=db.fields.find(x=>x.id===curField);
+ // Keep the address bar in step, so a field's page can be linked (#field/<id>) and reloaded.
+ {const want=f?"#field/"+f.id:"#maps";try{if(location.hash!==want)history.replaceState(null,"",want)}catch(e){}}
+ if(f)return fieldView(f);
  const w=h("div"),list=h("div"),tx=h("input",{"aria-label":"Search fields",placeholder:"Search fields by name or city",value:fieldQ}),status=h("p",{class:"fine",role:"status"});
  const match=x=>{const s=fieldQ.trim().toLowerCase();return(kindQ==="all"||x.kind===kindQ)&&(!s||(x.name+" "+x.city+" "+x.about+" "+x.address).toLowerCase().includes(s))};
  const pinned=()=>db.fields.filter(x=>x.published&&!fieldHidden(x)&&match(x));
@@ -148,6 +151,7 @@ function fieldView(f){const w=h("div"),own=db.me===f.owner,maps=db.maps.filter(m
  const box=h("div",{class:"mapbox",role:"region","aria-label":"Map of "+f.name}),ro=h("div",{class:"mapro","aria-live":"off"},["Move the pointer over the map for coordinates"]),bar=h("div",{class:"mapbar"}),
   mapw=h("div",{class:"mapw"},[box,ro]),wrap=h("div",{class:"tacmap"},[mapw,bar]),editing=own&&(fieldMode==="boundary"||(fieldMode==="map"&&cur));
  w.appendChild(h("div",{class:"row",style:"margin:0 0 8px"},[h("button",{class:"chip",onclick:()=>{curField=null;curMap=null;render()}},["All fields"]),h("h2",{style:"margin:0",text:f.name}),f.verified?h("span",{class:"stat good",title:"An admin confirmed this listing is run by its owner",text:"✓ Verified owner"}):null]));
+ if(fieldMode==="view"&&typeof followBar==="function"){const fbar=followBar(f);if(fbar)w.appendChild(fbar)}
  if(fieldMode==="view"&&typeof commutePanel==="function"){if(db.me)w.appendChild(commutePanel({key:"f:"+f.id,name:f.name,lat:f.lat,lng:f.lng,start:null}));else w.appendChild(h("div",{class:"row"},[h("button",{class:"chip",type:"button",onclick:need("plan your trip",()=>{})},["When should I leave?"])]))}
  w.appendChild(h("div",{class:"fine",text:(f.kind==="store"?"Store · ":"")+[f.address,f.city,f.code].filter(Boolean).join(", ")}));
  if(f.website&&/^https?:\/\//.test(f.website))w.appendChild(h("div",{class:"fine"},[h("a",{href:f.website,target:"_blank",rel:"noopener noreferrer nofollow",text:f.website.replace(/^https?:\/\/(www\.)?/,"").slice(0,60)})]));
@@ -257,6 +261,7 @@ function fieldView(f){const w=h("div"),own=db.me===f.owner,maps=db.maps.filter(m
  w.appendChild(h("h2",{text:"Upcoming events here"}));
  if(!up.length)w.appendChild(empty(own?"No events yet. Host one from the Events tab and pick this field.":"No upcoming events at this field."));
  up.forEach(e=>w.appendChild(eventCard(e,render)));
+ if(fieldMode==="view"&&typeof fieldFeed==="function"){const ff=fieldFeed(f);if(ff)w.appendChild(ff)}
  return w}
 const bnd0=f=>geoCache["b"+f.id];
 const fieldScore=f=>{const p=db.posts.find(x=>x.id===f.postId);return p?p.score:0};

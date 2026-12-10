@@ -87,3 +87,21 @@ The edge function is deployed with JWT verification off because Resend and Twili
 **Tests.** `deno test --allow-env --allow-read supabase/functions/notify/notify_test.ts` covers rendering, signatures, calendar files, provider calls and every social adapter.
 
 **Share pages.** `.github/workflows/share-pages.yml` runs `scripts/share-pages.mjs` twice an hour to write a small `e/<event id>/index.html` per upcoming event with Open Graph tags, so links posted to social sites show a preview. `404.html` sends links that don't have a page yet to the event in the app.
+
+## Following fields
+Migration `0020_follows.sql`, the `notify` function's `/notify/feeds` route (`feeds.ts`), and `follows.js`.
+
+Any signed-in, verified member can follow a field from its page (`#field/<id>`). Followers get:
+- an email when the field gets a new event (and a text, if they turned texts on for that field),
+- the owner's announcements, written on the field page (email, and optionally a text),
+- a notice if an event they were told about changes or is cancelled (unless they registered; then they get the regular event emails),
+- one email a day with what the field posted on its other accounts,
+- any of these in their own Discord, Telegram, Mastodon, Bluesky or webhook, by connecting one with "Fields I follow" under "Post my events to social media".
+
+Texts from followed fields are capped at 3 a day per person. Every follow email has a one-click "unsubscribe from field updates" link. The Following tab shows what's coming up and the latest posts from every field you follow. The field's own connected accounts (connected by its owner) get its announcements too.
+
+**The field's other accounts.** On the field page, the owner (or an admin, for listings nobody has claimed) adds the accounts its feed reads from: a YouTube channel, Bluesky, Mastodon, any website or blog with an RSS or Atom feed (most do: WordPress, Wix, Squarespace, Substack, Blogger), and X if the site has an X API key. They're checked about every 30 minutes (X hourly). The first read fills the feed without notifying anyone, and posts older than 3 days never notify. Posts are stored as text with a link to the original; no images are copied or loaded from those sites. Posts that link back to this site are ignored, so an announcement that went out to the field's Mastodon doesn't come back in as a new post. Owners can hide any post from their page.
+
+**Facebook and Instagram** can't be read by other sites without Meta's app review. Instead, the field page offers the field's Facebook timeline through Facebook's own page plugin, loaded only when someone clicks "Show its Facebook posts" (so Facebook isn't contacted otherwise). Instagram and Discord show as links. Reddit stopped offering feeds in November 2026, so it can't be added.
+
+**X (optional).** X charges per post read. To allow X accounts, add an `X_BEARER_TOKEN` secret to the edge functions; until then the option isn't shown.

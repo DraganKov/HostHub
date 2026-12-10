@@ -104,6 +104,8 @@ export function links(j: Job) {
     events: app + "#events",
     messages: app + "#messages",
     settings: app + "#profile",
+    following: app + "#following",
+    field: (id: string) => app + "#field/" + id,
     event: (id: string) => app + "#event/" + id,
     map: (e: Ev) => `https://www.openstreetmap.org/?mlat=${e.lat}&mlon=${e.lng}#map=15/${e.lat}/${e.lng}`,
     ics: (id: string) => fn + "/ics?e=" + encodeURIComponent(id),
@@ -121,9 +123,12 @@ const hostOf = (url: string) => {
 };
 
 // ---------- email ----------
+export interface FPost { id: string; field_id: string; field_name?: string; kind: string; url?: string | null; title?: string; body?: string; posted_at?: string }
+export const NETWORK: Record<string, string> = { youtube: "YouTube", bluesky: "Bluesky", mastodon: "Mastodon", rss: "their website", x: "X", announcement: "Airsoft Hub" };
+const postLine = (p: FPost) => oneLine(p.title || "") || clip(oneLine(p.body || ""), 140) || "New post";
 interface Mail {
   subject: string; preheader: string; heading: string; paras: (string | null | false | undefined)[];
-  event?: Ev | null; changes?: { was: string; now: string } | null; list?: Ev[] | null;
+  event?: Ev | null; changes?: { was: string; now: string } | null; list?: Ev[] | null; posts?: FPost[] | null;
   cta?: { label: string; url: string } | null; reason: string; ics?: boolean;
 }
 
@@ -133,6 +138,7 @@ const REASONS: Record<string, string> = {
   nearby: "you asked for emails about new events near you",
   dm: "you get an email when someone messages you",
   host: "you asked for an email when someone registers for your events",
+  fields: "you follow this field",
   all: "you asked for a test email",
 };
 
@@ -233,6 +239,56 @@ function mailFor(j: Job, now: number): Mail {
         cta: { label: "Open messages", url: L.messages }, reason,
       };
     }
+    case "field_event": {
+      const fn = oneLine((p.field as { name?: string })?.name || "a field you follow");
+      return {
+        subject: `New at ${fn}: ${title}`, preheader: `${when(ev, tz, now)}`, heading: `New event at ${fn}`,
+        paras: [`Hi ${name}, ${fn} has a new event: ${title}.`, "Register on the event page if you'd like to go."],
+        event: ev, cta: view, reason,
+      };
+    }
+    case "field_event_changed": {
+      const fn = oneLine((p.field as { name?: string })?.name || "a field you follow");
+      const b = (p.before ?? {}) as Record<string, string>;
+      const before = { ...ev, starts_at: b.starts_at ?? ev.starts_at, ends_at: b.ends_at ?? null, venue: b.venue ?? ev.venue, city: b.city ?? ev.city };
+      return {
+        subject: `Changed: ${title} at ${fn}`, preheader: `Now ${when(ev, tz, now)}`, heading: "An event you heard about changed",
+        paras: [`Hi ${name}, the time or place of ${title} at ${fn} changed.`],
+        changes: { was: `${when(before, tz, now)}, ${place(before)}`, now: `${when(ev, tz, now)}, ${place(ev)}` },
+        event: ev, cta: view, reason,
+      };
+    }
+    case "field_event_cancelled": {
+      const fn = oneLine((p.field as { name?: string })?.name || "a field you follow");
+      return {
+        subject: `Cancelled: ${title} at ${fn}`, preheader: `${when(ev, tz, now)} is off.`, heading: "An event you heard about was cancelled",
+        paras: [`Hi ${name}, ${title} at ${fn}, which was on ${when(ev, tz, now)}, was cancelled.`],
+        event: ev, cta: { label: `Open ${fn}`, url: L.field(String((p.field as { id?: string })?.id ?? p.field_id ?? "")) }, reason,
+      };
+    }
+    case "field_announcement": {
+      const f = (p.field ?? {}) as { id?: string; name?: string };
+      const fn = oneLine(f.name || "A field you follow");
+      const post = (p.post ?? {}) as FPost;
+      const head = oneLine(post.title || "");
+      const parts = String(post.body ?? "").split(/\n{2,}/).map((x) => oneLine(x)).filter(Boolean).slice(0, 8);
+      return {
+        subject: `${fn}: ${head || clip(oneLine(post.body || ""), 70)}`, preheader: clip(oneLine(post.body || ""), 120), heading: head || `News from ${fn}`,
+        paras: [`${fn} posted an update:`, ...parts],
+        cta: { label: `Open ${fn}`, url: L.field(String(f.id ?? p.field_id ?? "")) }, reason,
+      };
+    }
+    case "field_digest": {
+      const posts = ((p.posts ?? []) as FPost[]).slice(0, 20);
+      const names = [...new Set(posts.map((x) => oneLine(x.field_name || "")).filter(Boolean))];
+      return {
+        subject: names.length === 1 ? `New from ${names[0]}` : `New from ${names.length} fields you follow`,
+        preheader: posts.slice(0, 2).map(postLine).join(" · "),
+        heading: names.length === 1 ? `New from ${names[0]}` : "New from fields you follow",
+        paras: [`Hi ${name}, here's what ${names.length === 1 ? names[0] + " has" : "the fields you follow have"} posted since yesterday.`],
+        posts, cta: { label: "See everything you follow", url: L.following }, reason: names.length === 1 ? reason : "you follow these fields",
+      };
+    }
     case "test":
       return {
         subject: `Test email from ${site}`, preheader: "Email alerts are working.", heading: "Email alerts are working",
@@ -257,7 +313,7 @@ function eventBox(ev: Ev, j: Job, html: boolean, now: number): string {
     `<tr><td style="padding:14px 16px;font:15px/1.5 Arial,Helvetica,sans-serif;color:#1f2328">` +
     `<div style="font-weight:700;font-size:16px;margin-bottom:6px">${j.kind === "nearby" ? a(L.event(ev.id), oneLine(ev.title)) : esc(oneLine(ev.title))}</div>` +
     rows.map(([k, v]) => `<div><span style="color:#5f6670">${esc(k)}:</span> ${esc(v)}</div>`).join("") +
-    `<div style="margin-top:8px">${a(L.map(ev), "Open the map")}${j.kind === "nearby" || j.kind === "cancelled" || (j.payload?.waitlisted && j.kind !== "host_registration") ? "" : " &nbsp; " + a(L.ics(ev.id), "Add to calendar")}</div>` +
+    `<div style="margin-top:8px">${a(L.map(ev), "Open the map")}${j.kind === "nearby" || j.kind === "cancelled" || j.kind === "field_event_cancelled" || (j.payload?.waitlisted && j.kind !== "host_registration") ? "" : " &nbsp; " + a(L.ics(ev.id), "Add to calendar")}</div>` +
     `</td></tr></table>`;
 }
 
@@ -272,6 +328,18 @@ export function renderEmail(j: Job, now = Date.now()): Email {
   if (m.changes) t.push(`Was: ${m.changes.was}`, `Now: ${m.changes.now}`, "");
   if (m.event && j.kind !== "nearby") t.push(eventBox(m.event, j, false, now), "");
   if (m.list) for (const e of m.list) t.push(eventBox(e, j, false, now), "");
+  if (m.posts) {
+    let last = "";
+    for (const ps of m.posts) {
+      const fname = oneLine(ps.field_name || "");
+      if (fname && fname !== last) t.push(fname, "-".repeat(Math.min(fname.length, 40)));
+      last = fname;
+      t.push(`${postLine(ps)} (on ${NETWORK[ps.kind] ?? "the web"})`);
+      if (ps.title && ps.body) t.push(clip(oneLine(ps.body), 200));
+      if (ps.url && /^https?:\/\//.test(ps.url)) t.push(ps.url);
+      t.push("");
+    }
+  }
   if (m.cta) t.push(`${m.cta.label}: ${m.cta.url}`, "");
   t.push("--", `You're getting this because ${m.reason}.`, `Change what we email you: ${L.settings}`);
   if (L.unsubPage) t.push(`Unsubscribe from these emails: ${L.unsubPage}`);
@@ -288,6 +356,21 @@ export function renderEmail(j: Job, now = Date.now()): Email {
   }
   if (m.event && j.kind !== "nearby") body += eventBox(m.event, j, true, now);
   if (m.list) body += m.list.map((e) => eventBox(e, j, true, now)).join("");
+  if (m.posts) {
+    let last = "";
+    for (const ps of m.posts) {
+      const fname = oneLine(ps.field_name || "");
+      if (fname && fname !== last) {
+        body += `<h2 style="margin:18px 0 6px;font:700 16px/1.3 Arial,Helvetica,sans-serif;color:#1f2328">${ps.field_id ? `<a href="${esc(L.field(ps.field_id))}" style="color:#1f2328">${esc(fname)}</a>` : esc(fname)}</h2>`;
+      }
+      last = fname;
+      const link = ps.url && /^https?:\/\//.test(ps.url) ? ps.url : null;
+      body += `<div style="margin:0 0 12px;padding:10px 12px;border:1px solid #e3e5e8;border-radius:6px">` +
+        `<div style="font-weight:700">${esc(postLine(ps))}</div>` +
+        (ps.title && ps.body ? `<div style="color:#3d434b;margin-top:4px">${esc(clip(oneLine(ps.body), 200))}</div>` : "") +
+        `<div style="margin-top:6px;font-size:13px;color:#5f6670">On ${esc(NETWORK[ps.kind] ?? "the web")}${link ? ` &middot; <a href="${esc(link)}" style="color:#c2410c">Open it</a>` : ""}</div></div>`;
+    }
+  }
   if (m.cta) {
     body += `<p style="margin:20px 0 4px"><a href="${esc(m.cta.url)}" style="display:inline-block;background:#c2410c;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 20px;border-radius:6px">${esc(m.cta.label)}</a></p>`;
   }
@@ -358,6 +441,24 @@ export function renderSms(j: Job, now = Date.now()): Sms {
       }
       break;
     }
+    case "field_event": {
+      const fn = clip(oneLine((p.field as { name?: string })?.name || "A field you follow"), 40);
+      body = `${site}: New at ${fn}: ${title}, ${day(ev.starts_at, tz, now)} at ${time(ev.starts_at, tz)}. ${L.evUrl}${stop}`;
+      card = mk(`New at ${fn}: ${title}`, `${when(ev, tz, now)}. ${clip(place(ev), 80)}.`, ev.id);
+      break;
+    }
+    case "field_event_cancelled": {
+      const fn = clip(oneLine((p.field as { name?: string })?.name || "a field you follow"), 40);
+      body = `${site}: ${title} at ${fn} on ${day(ev.starts_at, tz, now)} was cancelled. ${L.evUrl}${stop}`;
+      card = mk(`Cancelled: ${title}`, `${when(ev, tz, now)} at ${fn} is off.`, ev.id);
+      break;
+    }
+    case "field_announcement": {
+      const f = (p.field ?? {}) as { id?: string; name?: string };
+      const post = (p.post ?? {}) as FPost;
+      body = `${site}: ${clip(oneLine(f.name || "A field you follow"), 40)}: ${clip(postLine(post), 110)} ${L.field(String(f.id ?? p.field_id ?? ""))}${stop}`;
+      break;
+    }
     case "test":
       body = `${site}: This is your test text. Alerts are working.${stop} Reply HELP for help.`;
       break;
@@ -382,6 +483,18 @@ export function shareUrl(j: Job, id: string): string {
 export function renderSocial(j: Job): Post {
   const L = links(j), ev = j.event, tz = j.cfg.site_tz || "America/Toronto", site = j.cfg.site_name;
   const tags = String(j.cfg.social_tags ?? "").split(/\s+/).filter((t) => /^#[\p{L}\p{N}_]{1,64}$/u.test(t)).slice(0, 5);
+  if (j.kind === "field_post") {
+    const post = (j.payload?.post ?? {}) as FPost;
+    const f = (j.payload?.field ?? {}) as { id?: string; name?: string };
+    const fn = oneLine(f.name || "A field");
+    const url = post.url && /^https?:\/\//.test(post.url) ? post.url : links(j).field(String(f.id ?? post.field_id ?? ""));
+    return {
+      kind: "field_post", title: `${fn}: ${postLine(post)}`,
+      when: post.kind === "announcement" ? `Update from ${fn}` : `${fn} posted on ${NETWORK[post.kind] ?? "the web"}`,
+      place: "", price: "", description: post.title ? oneLine(post.body || "") : "", url, startsAt: post.posted_at ?? null, tags, site,
+      event: { field_id: f.id ?? post.field_id, field_name: fn, post_id: post.id, network: post.kind, title: post.title ?? "", body: post.body ?? "", url, posted_at: post.posted_at ?? null },
+    };
+  }
   if (!ev || j.kind === "social_test") {
     return { kind: "social_test", title: "", when: "", place: "", price: "", description: "", url: L.app, startsAt: null, tags, site, event: null };
   }

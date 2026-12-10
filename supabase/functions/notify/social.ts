@@ -3,7 +3,7 @@ import { backoff, type Fetch, type Outcome } from "./providers.ts";
 import { hex, hmac } from "./sigs.ts";
 
 export interface Post {
-  kind: "new_event" | "cancelled_event" | "social_test";
+  kind: "new_event" | "cancelled_event" | "social_test" | "field_post"; // field_post: title is "<field>: <post>", when is where it was posted
   title: string; when: string; place: string; price: string; description: string;
   url: string; startsAt: string | null; tags: string[]; site: string; event: Record<string, unknown> | null;
 }
@@ -39,13 +39,13 @@ function retryOrFail(provider: string, res: Response, why: string, attempt: numb
 export function postText(p: Post, limit: number, urlCost?: number): string {
   const len = (s: string) => graphemes(s).length - (urlCost != null && s.includes(p.url) ? graphemes(p.url).length - urlCost : 0);
   if (p.kind === "social_test") return `Test post from ${p.site}\nNew events will be announced here.\n\n${p.url}`;
-  const head = p.kind === "cancelled_event" ? `Cancelled: ${p.title}` : `New event: ${p.title}`;
-  const lines = p.kind === "cancelled_event" ? [head, `Was ${p.when}`] : [head, p.when, p.place, p.price].filter((x) => x);
+  const head = p.kind === "cancelled_event" ? `Cancelled: ${p.title}` : p.kind === "field_post" ? p.title : `New event: ${p.title}`;
+  const lines = p.kind === "cancelled_event" ? [head, `Was ${p.when}`] : p.kind === "field_post" ? [head, p.when].filter((x) => x) : [head, p.when, p.place, p.price].filter((x) => x);
   const tail = "\n\n" + p.url + (p.tags.length ? "\n" + p.tags.join(" ") : "");
   let main = lines.join("\n");
   if (len(main + tail) > limit) main = clipG(main, limit - len(tail));
   let out = main + tail;
-  if (p.kind === "new_event" && p.description) {
+  if ((p.kind === "new_event" || p.kind === "field_post") && p.description) {
     const room = limit - len(out) - 2;
     if (room > 40) out = main + "\n\n" + clipG(p.description, Math.min(room, 280)) + tail;
   }
@@ -55,17 +55,17 @@ export function postText(p: Post, limit: number, urlCost?: number): string {
 // https://discord.com/developers/docs/resources/webhook#execute-webhook
 export async function postDiscord(f: Fetch, webhookUrl: string, p: Post, attempt: number, extra: Record<string, string> = {}): Promise<Outcome & { disable?: boolean }> {
   const title = clipG(p.kind === "cancelled_event" ? `Cancelled: ${p.title}` : p.kind === "social_test" ? `Test post from ${p.site}` : p.title, 256);
-  const fields = p.kind === "social_test" ? [] : [
+  const fields = p.kind === "social_test" || p.kind === "field_post" ? [] : [
     { name: p.kind === "cancelled_event" ? "Was" : "When", value: clipG(p.when, 1024), inline: false },
     ...(p.place ? [{ name: "Where", value: clipG(p.place, 1024), inline: false }] : []),
     ...(p.price && p.kind === "new_event" ? [{ name: "Price", value: clipG(p.price, 1024), inline: true }] : []),
   ];
   const body = {
-    content: p.kind === "new_event" ? "New event" : p.kind === "cancelled_event" ? "Event cancelled" : "",
+    content: p.kind === "new_event" ? "New event" : p.kind === "cancelled_event" ? "Event cancelled" : p.kind === "field_post" ? p.when : "",
     allowed_mentions: { parse: [] },
     embeds: [{
       title, url: p.url, color: p.kind === "cancelled_event" ? 0x868e96 : 0xc2410c,
-      description: p.kind === "social_test" ? "New events will be announced here." : p.kind === "new_event" ? clipG(p.description, 1000) : undefined,
+      description: p.kind === "social_test" ? "New events will be announced here." : p.kind === "new_event" || p.kind === "field_post" ? clipG(p.description, 1000) || undefined : undefined,
       fields, ...(p.startsAt && p.kind !== "social_test" && !isNaN(Date.parse(p.startsAt)) ? { timestamp: new Date(p.startsAt).toISOString() } : {}), footer: { text: p.site },
     }],
   };
@@ -135,9 +135,9 @@ export async function postMastodon(f: Fetch, instance: string, token: string, p:
 // Bluesky: sign in with an app password, then create a post with a link card.
 // https://docs.bsky.app/docs/advanced-guides/posts
 export function blueskyRecord(p: Post, now = new Date()) {
-  const head = p.kind === "cancelled_event" ? `Cancelled: ${p.title}` : p.kind === "social_test" ? `Test post from ${p.site}` : `New event: ${p.title}`;
+  const head = p.kind === "cancelled_event" ? `Cancelled: ${p.title}` : p.kind === "social_test" ? `Test post from ${p.site}` : p.kind === "field_post" ? p.title : `New event: ${p.title}`;
   const tags = p.tags.filter((t) => /^#[\p{L}\p{N}_]{1,64}$/u.test(t));
-  const body = p.kind === "social_test" ? "New events will be announced here." : p.kind === "cancelled_event" ? `Was ${p.when}` : [p.when, p.place].filter((x) => x).join("\n");
+  const body = p.kind === "social_test" ? "New events will be announced here." : p.kind === "cancelled_event" ? `Was ${p.when}` : p.kind === "field_post" ? p.when : [p.when, p.place].filter((x) => x).join("\n");
   const tail = tags.length ? "\n\n" + tags.join(" ") : "";
   const text = clipG(clipG(head, 120) + "\n" + body, 300 - graphemes(tail).length) + tail;
   // Hashtags need facets with UTF-8 byte offsets. They are all in the tail, at the end of the text.
@@ -154,7 +154,7 @@ export function blueskyRecord(p: Post, now = new Date()) {
   return {
     $type: "app.bsky.feed.post", text, createdAt: now.toISOString(), langs: ["en"],
     ...(facets.length ? { facets } : {}),
-    embed: { $type: "app.bsky.embed.external", external: { uri: p.url, title: clipG(head, 300), description: clipG(p.kind === "new_event" ? p.description || p.place : body, 300) } },
+    embed: { $type: "app.bsky.embed.external", external: { uri: p.url, title: clipG(head, 300), description: clipG(p.kind === "new_event" ? p.description || p.place : p.kind === "field_post" ? p.description || body : body, 300) } },
   };
 }
 export async function postBluesky(f: Fetch, pds: string, handle: string, appPassword: string, p: Post, attempt: number, extra: Record<string, string> = {}): Promise<Outcome & { disable?: boolean }> {
@@ -187,7 +187,7 @@ export async function postBluesky(f: Fetch, pds: string, handle: string, appPass
 
 // A signed JSON POST, for Zapier, Make, IFTTT or your own code. Check X-Hub-Signature-256 = "sha256=" + HMAC-SHA256(secret, body).
 export async function postWebhook(f: Fetch, url: string, secret: string, p: Post, deliveryId: string, attempt: number, extra: Record<string, string> = {}): Promise<Outcome & { disable?: boolean }> {
-  const type = p.kind === "new_event" ? "event.created" : p.kind === "cancelled_event" ? "event.cancelled" : "test";
+  const type = p.kind === "new_event" ? "event.created" : p.kind === "cancelled_event" ? "event.cancelled" : p.kind === "field_post" ? "field.post" : "test";
   const body = JSON.stringify({ type, site: p.site, sent_at: new Date().toISOString(), text: postText(p, 280), url: p.url, event: p.event });
   const sig = "sha256=" + hex(await hmac("SHA-256", secret, body));
   let res: Response;

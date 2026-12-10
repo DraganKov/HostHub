@@ -111,20 +111,25 @@ const bump=(from)=>{if(!db.me)return;drawNav();if(route==="alerts")render();
  if(from&&route==="messages"&&chatUid===from){const i=$("#msgin"),v=i?i.value:"";render();const j=$("#msgin");if(j){j.value=v;j.focus()}}};
 function openAuth(why,mode){authWhy=why?"Create an account or log in to "+why+".":"";if(mode)authMode=mode;if(route!=="auth")authReturn=route;route="auth";render();scrollTo(0,0)}
 function go(r,arg){route=r;routeArg=null;if(r==="profile")viewUid=arg||null;if(r==="messages")chatUid=arg||null;if(r==="events")focusEvent=arg||null;
- const h2=r==="events"&&focusEvent?"event/"+focusEvent:r;try{if(location.hash!=="#"+h2)location.hash=h2}catch(e){}render();scrollTo(0,0)}
-/* Links into the app: #<page>, #event/<id> (one event, used in emails and shares) and #<page>/<value> (e.g. #unsubscribe/<token>). */
+ const h2=r==="events"&&focusEvent?"event/"+focusEvent:r==="maps"&&typeof curField!=="undefined"&&curField?"field/"+curField:r;try{if(location.hash!=="#"+h2)location.hash=h2}catch(e){}render();scrollTo(0,0)}
+/* Links into the app: #<page>, #event/<id> (one event, used in emails and shares), #field/<id> (a field's page)
+   and #<page>/<value> (e.g. #unsubscribe/<token>). */
 function readHash(){const raw=location.hash.slice(1),i=raw.indexOf("/"),r=i<0?raw:raw.slice(0,i);let a=null;
  if(i>=0){try{a=decodeURIComponent(raw.slice(i+1))}catch(e){a=raw.slice(i+1)}}
  if(r==="event"&&a&&/^[0-9a-f-]{36}$/i.test(a))return{route:"events",event:a,arg:null};
+ if(r==="field"&&a&&/^[0-9a-f-]{36}$/i.test(a))return{route:"maps",event:null,arg:null,field:a};
  return META.some(m=>m.id===r)?{route:r,event:null,arg:a}:null}
-addEventListener("hashchange",()=>{const h1=readHash();if(!h1)return;if(h1.route===route&&h1.event===focusEvent&&h1.arg===routeArg)return;
+addEventListener("hashchange",()=>{const h1=readHash();if(!h1)return;
+ if(h1.field){if(route==="maps"&&curField===h1.field)return;curField=h1.field;curMap=null;fieldMode="view"}
+ else if(h1.route==="maps"&&curField&&location.hash==="#maps"){curField=null}
+ else if(h1.route===route&&h1.event===focusEvent&&h1.arg===routeArg)return;
  route=h1.route;routeArg=h1.arg;focusEvent=h1.event;viewUid=null;chatUid=null;render();scrollTo(0,0)});
 const tabVisible=m=>!m.hidden&&(m.admin?!!(db.me&&db.isAdmin):(db.me||!(m.auth||m.userNav)));
 /* Simple line icons for the navigation (24x24, drawn with DOM calls so they work under the page's security policy). */
 const ICONS={polls:"M5 20V11M12 20V4M19 20v-6",feed:"M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",search:"M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16l-4-4",teams:"M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7 1a2.5 2.5 0 1 0 0-5M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6zm13-5c2.8.3 5 2.4 5 5h-4",
  messages:"M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z",alerts:"M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4",profile:"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z",
  events:"M7 3v4M17 3v4M4 8h16M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 13h3v3H8z",calendar:"M4 5h16v16H4zM4 10h16M9 5v16M15 5v16",
- directory:"M4 4h16v16H4zM4 9h16M9 9v11",maps:"M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",finances:"M12 3v18M16.5 7.5C16 5.8 14.3 5 12 5 9.5 5 8 6.2 8 8c0 4.5 8.500 2.500 8.500 7 0 1.800-1.700 3-4.500 3-2.600 0-4.400-.9-4.800-2.800"};
+ directory:"M4 4h16v16H4zM4 9h16M9 9v11",following:"M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",maps:"M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14",finances:"M12 3v18M16.5 7.5C16 5.8 14.3 5 12 5 9.5 5 8 6.2 8 8c0 4.5 8.500 2.500 8.500 7 0 1.800-1.700 3-4.500 3-2.600 0-4.400-.9-4.800-2.800"};
 const icon=id=>{const s=document.createElementNS("http://www.w3.org/2000/svg","svg");s.setAttribute("viewBox","0 0 24 24");s.setAttribute("class","ico");s.setAttribute("aria-hidden","true");
  const p=document.createElementNS("http://www.w3.org/2000/svg","path");p.setAttribute("d",ICONS[id]||ICONS.feed);s.appendChild(p);return s};
 ICONS.sun="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4";ICONS.moon="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z";
@@ -284,4 +289,4 @@ profileSections.unshift(function usernameCard(){const i=h("input",{value:nameOf(
 function setup(){$("#app").appendChild(h("section",{class:"card",style:"margin-top:40px"},[h("h2",{text:"Connect Supabase"}),
  h("p",{text:"Open config.js and set SUPABASE_URL and SUPABASE_KEY. Both are in your Supabase project under Project Settings, API. Use the anon (public) key, never the service-role key."}),
  h("p",{class:"fine",text:"Then run the SQL files in supabase/migrations once, in order, and reload this page."})]))}
-function boot(){const h1=readHash();if(h1){route=h1.route;routeArg=h1.arg;focusEvent=h1.event}ready?start():setup()}
+function boot(){const h1=readHash();if(h1){route=h1.route;routeArg=h1.arg;focusEvent=h1.event;if(h1.field&&typeof curField!=="undefined"){curField=h1.field;curMap=null;fieldMode="view"}}ready?start():setup()}
