@@ -47,9 +47,10 @@ const api={
  addPost(tag,body){const id=rid();db.posts.push({id,uid:db.me,tag,text:body,t:Date.now(),score:0,my:0,comments:[]});sb.from("posts").insert({id,tag,body}).then(fix)},
  vote(p,d){const old=p.my,k={post_id:p.id,user_id:db.me};
   const nv=old===d?0:d;p.score+=nv-old;p.my=nv;
-  if(nv===0)sb.from("votes").delete().match(k).then(vfix);
-  else if(old===0)sb.from("votes").insert({post_id:p.id,value:nv}).then(vfix);
-  else sb.from("votes").update({value:nv}).match(k).then(vfix)},
+  const after=r=>{vfix(r);if(!r.error&&(nv===-1||old===-1))refreshHidden(p.uid)};
+  if(nv===0)sb.from("votes").delete().match(k).then(after);
+  else if(old===0)sb.from("votes").insert({post_id:p.id,value:nv}).then(after);
+  else sb.from("votes").update({value:nv}).match(k).then(after)},
  comment(p,x){p.comments.push({uid:db.me,x});sb.from("comments").insert({post_id:p.id,body:x}).then(fix)},
  del(id){db.posts=db.posts.filter(p=>p.id!==id);sb.from("posts").delete().eq("id",id).then(fix)},
  follow(u){const f=api.me().following,k={follower:db.me,followee:u.id};
@@ -158,10 +159,12 @@ const adminOnlyView=m=>h("section",{class:"card",style:"margin-top:24px"},[h("h2
 const gateView=m=>h("section",{class:"card",style:"margin-top:24px"},[h("h2",{text:m.label}),h("p",{text:"You need an account to use "+m.label+". Browsing posts, groups, events and maps is open to everyone."}),
  h("div",{class:"row"},[h("button",{class:"btn",onclick:()=>openAuth("use "+m.label,"signup")},["Create account"]),h("button",{class:"chip",onclick:()=>openAuth("use "+m.label,"login")},["Log in"])])]);
 /* ===== Components ===== */
+const THUMB='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 10v11H3V10zM7 10l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.4 7A2 2 0 0 1 17.6 21H7"/></svg>';
 function postCard(p,again,opt){opt=opt||{};const own=p.uid===db.me;
- const vb=(sym,d,label)=>h("button",{class:"vb","aria-label":label,"aria-pressed":String(p.my===d),disabled:own?true:null,title:own?"You can’t vote on your own post":null,onclick:need("vote",()=>{api.vote(p,d);again()})},[sym]);
+ const vb=(d,label,tip)=>{const b=h("button",{class:"vb"+(d<0?" dn":""),"aria-label":label,"aria-pressed":String(p.my===d),disabled:own?true:null,title:own?"You can’t like or dislike your own post":tip,onclick:need("like or dislike posts",()=>{api.vote(p,d);again()})});b.innerHTML=THUMB;return b};
  const acts=h("div",{class:"acts"},[
-  h("span",{class:"vote",role:"group","aria-label":"Vote"},[vb("▲",1,"Upvote"),h("b",{class:"score",text:String(p.score),"aria-label":"Score "+p.score}),vb("▼",-1,"Downvote")]),
+  h("span",{class:"vote",role:"group","aria-label":"Like or dislike"},[vb(1,"Like","Like"),h("b",{class:"score",text:String(p.score),"aria-label":"Score "+p.score}),
+   vb(-1,"Dislike","Dislike. Dislike two posts by the same person and their posts leave your feed for 30 days.")]),
   h("button",{class:"act",onclick:()=>{openC[p.id]=!openC[p.id];again()}},["Comments ("+p.comments.length+")"])]);
  if(own){acts.appendChild(h("span",{class:"sp"}));acts.appendChild(h("button",{class:"act",onclick:()=>{api.del(p.id);again()}},["Delete"]))}
  const c=h("article",{class:"card post"},[h("header",{},[avatar(p.uid),h("div",{class:"who"},[nameBtn(p.uid),h("small",{text:ago(p.t)})]),h("span",{class:"sp"}),h("span",{class:"tag",text:p.tag})]),h("p",{class:"body",text:p.text}),p.fid&&!opt.noField?fieldBlock(p):null,acts]);
@@ -179,6 +182,17 @@ const hiddenPost=p=>!!p.fid&&p.score<=-5&&p.uid!==db.me&&!(db.isAdmin);
 const teamCard=(t,again)=>{const m=t.members.includes(db.me);
  return h("article",{class:"card"},[h("div",{class:"row",style:"margin:0"},[h("div",{class:"who"},[t.name,h("small",{text:t.members.length+(t.members.length===1?" member":" members")})]),h("span",{class:"sp"}),
   h("button",{class:m?"chip":"btn",onclick:need("join groups",()=>{api.join(t);again()})},[m?"Leave":"Join"])]),h("p",{class:"body",text:t.about}),h("div",{class:"row"},t.members.map(nameBtn))])};
+/* People whose posts are hidden from my feed: I disliked two of their posts in the last 30 days (feed_hidden_authors). */
+db.hidden=[];
+const mapHidden=r=>(r||[]).map(x=>({id:x.author_id,name:x.username,n:x.dislikes,until:Date.parse(x.until)}));
+pullHooks.push(async()=>{if(!db.me){db.hidden=[];return}const r=await sb.rpc("feed_hidden_authors");db.hidden=r.error?[]:mapHidden(r.data)});
+const hiddenAuthor=uid=>!!db.me&&uid!==db.me&&db.hidden.some(x=>x.id===uid&&x.until>Date.now());
+async function refreshHidden(uid){const was=hiddenAuthor(uid);const r=await sb.rpc("feed_hidden_authors");if(r.error)return;db.hidden=mapHidden(r.data);
+ const now=hiddenAuthor(uid);if(now&&!was)flash("You won’t see "+nameOf(uid)+"’s posts in your feed for 30 days.");if(now!==was&&route==="feed")render()}
+function hiddenNote(){const list=db.hidden.filter(x=>x.until>Date.now());if(!list.length)return null;
+ return reveal("hidden","Hidden from your feed ("+list.length+")",()=>h("section",{class:"card"},[h("p",{class:"fine",text:"You disliked two or more of their posts, so their posts are hidden from your feed for 30 days after your latest dislike. Only you can see this."}),
+  ...list.map(x=>h("div",{class:"row",style:"margin:6px 0"},[h("div",{class:"who",style:"flex:1"},[x.name||"Someone",h("small",{text:"Hidden until "+new Date(x.until).toLocaleDateString(undefined,{month:"short",day:"numeric"})})]),
+   h("button",{class:"chip",type:"button",onclick:async()=>{const r=await sb.rpc("feed_unhide",{p_author:x.id});if(r.error){flash(r.error.message);return}db.hidden=db.hidden.filter(y=>y.id!==x.id);flash("Their posts are back in your feed.");render()}},["Show their posts again"])]))]),{hide:"Hide this list"})}
 const postList=(box,get)=>{const d=()=>{box.innerHTML="";const ps=get().filter(p=>!hiddenPost(p)).sort((a,b)=>b.t-a.t);if(!ps.length)box.appendChild(empty("No posts here yet."));ps.forEach(p=>box.appendChild(postCard(p,d)))};d()};
 const guestBanner=()=>h("section",{class:"card"},[h("div",{class:"who"},["You’re browsing as a guest"]),h("p",{class:"fine",text:"Create an account to post, vote, comment, join groups and register for events. Your email is never shown to other people."}),
  h("div",{class:"row"},[h("button",{class:"btn",onclick:()=>openAuth("",  "signup")},["Create account"]),h("button",{class:"chip",onclick:()=>openAuth("","login")},["Log in"])])]);
@@ -187,13 +201,13 @@ registerView("feed","Feed",()=>{let tag=TAGS[0],flt="All",area="all";const w=h("
  cnt=h("span",{class:"count",text:"0 / "+MAX}),go2=h("button",{class:"btn",disabled:true},["Post"]),picks=h("div",{class:"row"}),fl=h("div",{class:"filters"}),list=h("div");
  const dp=()=>{picks.innerHTML="";TAGS.forEach(t=>picks.appendChild(chip(t,t===tag,()=>{tag=t;dp()})))};
  const near=p=>{if(area!=="near"||!Loc.has())return true;if(p.lat==null)return false;return Loc.radius<=0||Geo.km(Loc.lat,Loc.lng,p.lat,p.lng)<=Loc.radius},
-  dl=()=>postList(list,()=>db.posts.filter(p=>(flt==="All"||p.tag===flt)&&near(p))),
+  dl=()=>postList(list,()=>db.posts.filter(p=>(flt==="All"||p.tag===flt)&&near(p)&&!hiddenAuthor(p.uid))),
   df=()=>{fl.innerHTML="";["All",...TAGS,"Field"].forEach(t=>fl.appendChild(chip(t,t===flt,()=>{flt=t;df();dl()})));
    fl.appendChild(h("span",{class:"sp"}));fl.appendChild(chip("Everywhere",area==="all",()=>{area="all";df();dl()}));
    fl.appendChild(chip(Loc.has()?"Near "+Loc.label()+" ("+(Loc.radius>0?Loc.radius+" km":"anywhere")+")":"Near me",area==="near",()=>{if(!Loc.has()){flash("Set your postal or ZIP code on the Events tab first.");go("events");return}area="near";df();dl()}))};
  ta.oninput=()=>{const n=ta.value.length;cnt.textContent=n+" / "+MAX;cnt.className="count"+(n>MAX?" over":"");go2.disabled=!ta.value.trim()||n>MAX};
  go2.onclick=()=>{api.addPost(tag,ta.value.trim());ta.value="";ta.oninput();dl()};
- w.appendChild(db.me?reveal("post","New post",()=>h("section",{class:"card"},[ta,picks,h("div",{class:"row"},[cnt,h("span",{class:"sp"}),go2])]),{primary:true,focus:"textarea",hide:"Cancel"}):guestBanner());dp();df();dl();w.appendChild(fl);w.appendChild(list);return w},{pos:10});
+ w.appendChild(db.me?reveal("post","New post",()=>h("section",{class:"card"},[ta,picks,h("div",{class:"row"},[cnt,h("span",{class:"sp"}),go2])]),{primary:true,focus:"textarea",hide:"Cancel"}):guestBanner());dp();df();dl();w.appendChild(fl);const hn=db.me?hiddenNote():null;if(hn)w.appendChild(hn);w.appendChild(list);return w},{pos:10});
 registerView("search","Search",()=>{const w=h("div"),res=h("div"),inp=h("input",{placeholder:"Search people, groups, and posts","aria-label":"Search",value:q});
  const dr=()=>{res.innerHTML="";const s=q.trim().toLowerCase();if(!s){res.appendChild(empty("Type a name, group, or keyword."));return}
   const us=db.users.filter(u=>(u.name+" "+u.bio).toLowerCase().includes(s)),ts=db.teams.filter(t=>(t.name+" "+t.about).toLowerCase().includes(s)),ps=db.posts.filter(p=>p.text.toLowerCase().includes(s));
