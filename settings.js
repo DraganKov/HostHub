@@ -1,6 +1,8 @@
 /* Private settings on your own profile: home area, and which emails and texts you get. Only you can read these.
    Also the unsubscribe page that email links open (#unsubscribe/<token>), which works without signing in. */
 "use strict";
+/* For a list inside a sentence: lower-case the first letter only, so "I" and names keep their capitals. */
+const lcFirst=t=>t.charAt(0).toLowerCase()+t.slice(1);
 const NKIND={registered:"Registration confirmation",waitlisted:"Waitlist notice",promoted:"Moved off the waitlist",reminder:"Event reminder",soon:"Event starting soon",
  changed:"Event changed",cancelled:"Event cancelled",reopened:"Event back on",nearby:"New events near you",dm:"New message",host_registration:"Someone registered for your event",test:"Test"};
 const NSTATUS={queued:"Waiting to send",sending:"Sending",sent:"Sent",delivered:"Delivered",failed:"Not delivered",skipped:"Not sent",cancelled:"Cancelled"};
@@ -21,10 +23,10 @@ profileSections.push(function settingsCard(){askSiteNotify();
   rad=h("select",{"aria-label":"Alert distance"},[10,25,50,100,250,1000].map(n=>h("option",{value:n,text:n+" km",selected:(s.radius_km||Loc.radius||50)===n?true:null}))),
   days=h("select",{"aria-label":"Days ahead"},[1,3,7,14,30].map(n=>h("option",{value:n,text:n===1?"Starting within 1 day":"Starting within "+n+" days",selected:(s.notify_days||7)===n?true:null})));
  const boxes={};EMAIL_PREFS.forEach(([k,d])=>{boxes[k]=h("input",{type:"checkbox",checked:prefOf(k,d)?true:null})});
- const on=EMAIL_PREFS.filter(([k,d])=>prefOf(k,d)).map(([,,l])=>l.replace(/ \(.*\)$/,"").toLowerCase());
+ const on=EMAIL_PREFS.filter(([k,d])=>prefOf(k,d)).map(([,,l])=>lcFirst(l.replace(/ \(.*\)$/,"")));
  const phoneOk=!!(s.phone&&s.phone_verified_at),stopped=phoneOk&&!!s.sms_opted_out_at;
  const smsBoxes={};SMS_PREFS.forEach(([k,d])=>{smsBoxes[k]=h("input",{type:"checkbox",checked:prefOf(k,d)?true:null})});
- const smsOn=SMS_PREFS.filter(([k,d])=>prefOf(k,d)).map(([,,l])=>l.replace(/[:(].*$/,"").trim().toLowerCase());
+ const smsOn=SMS_PREFS.filter(([k,d])=>prefOf(k,d)).map(([,,l])=>lcFirst(l.replace(/[:(].*$/,"").trim()));
  const summary=[s.postal_code?"Home area: "+s.postal_code+", within "+(s.radius_km||50)+" km.":"No home area set, so there are no emails about events near you.",
   on.length?"Email: "+on.join("; ")+".":"Email: nothing. You won’t get any notification emails.",
   !phoneOk?"Texts: off. Add a mobile number to get texts.":stopped?"Texts: stopped, because you replied STOP. Reply START to any of our texts to turn them back on.":

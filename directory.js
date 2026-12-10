@@ -54,7 +54,8 @@ function dirCard(f){
  if(!store&&f.venueType)badges.push(h("span",{class:"stat",text:VENUE_LABEL[f.venueType]}));
  if(f.verified)badges.push(h("span",{class:"stat good",text:"Verified owner"}));else if(f.source)badges.push(h("span",{class:"stat",title:"Listed from "+f.source+". Owners can claim it.",text:"Unclaimed"}));
  if(!f.published)badges.push(h("span",{class:"stat bad",text:"Draft: only you can see it"}));
- const place=[f.address||f.city,f.province,f.address?"":pcShow(f)].filter(Boolean).join(", ");
+ /* A full street address already names the province. */
+ const place=(f.address?[f.address]:[f.city,f.province,pcShow(f)]).filter(Boolean).join(", ");
  const dir="https://www.openstreetmap.org/?mlat="+encodeURIComponent(f.lat)+"&mlon="+encodeURIComponent(f.lng)+"#map=15/"+encodeURIComponent(f.lat)+"/"+encodeURIComponent(f.lng);
  const open=()=>{curField=f.id;curMap=null;fieldMode="view";go("maps")};
  const body=h("div",{class:"dbody"},[h("div",{class:"who"},[h("button",{class:"link evt",onclick:open},[f.name]),h("small",{text:place})]),h("div",{class:"row"},badges)]);

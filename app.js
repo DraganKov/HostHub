@@ -239,10 +239,15 @@ registerView("feed","Feed",()=>{let tag=TAGS[0],flt="All",area="all";const w=h("
  ta.oninput=()=>{const n=ta.value.length;cnt.textContent=n+" / "+MAX;cnt.className="count"+(n>MAX?" over":"");go2.disabled=!ta.value.trim()||n>MAX};
  go2.onclick=()=>{api.addPost(tag,ta.value.trim());ta.value="";ta.oninput();dl()};
  w.appendChild(db.me?reveal("post","New post",()=>h("section",{class:"card"},[ta,picks,h("div",{class:"row"},[cnt,h("span",{class:"sp"}),go2])]),{primary:true,focus:"textarea",hide:"Cancel"}):guestBanner());dp();df();dl();w.appendChild(fl);const hn=db.me?hiddenNote():null;if(hn)w.appendChild(hn);w.appendChild(list);return w},{pos:10});
-registerView("search","Search",()=>{const w=h("div"),res=h("div"),inp=h("input",{placeholder:"Search people, groups, and posts","aria-label":"Search",value:q});
+registerView("search","Search",()=>{const w=h("div"),res=h("div"),inp=h("input",{placeholder:"Search fields, stores, events, people, groups and posts","aria-label":"Search",value:q});
  const dr=()=>{res.innerHTML="";const s=q.trim().toLowerCase();if(!s){res.appendChild(empty("Type a name, group, or keyword."));return}
   const us=db.users.filter(u=>(u.name+" "+u.bio).toLowerCase().includes(s)),ts=db.teams.filter(t=>(t.name+" "+t.about).toLowerCase().includes(s)),ps=db.posts.filter(p=>p.text.toLowerCase().includes(s));
-  if(!us.length&&!ts.length&&!ps.length){res.appendChild(empty("No matches for “"+q.trim()+"”. Try a shorter keyword."));return}
+  const has=(...xs)=>xs.some(x=>String(x||"").toLowerCase().includes(s)),now=Date.now();
+  const fs=(db.fields||[]).filter(f=>f.published&&has(f.name,f.city,f.province,f.address)).slice(0,20);
+  const es=(db.events||[]).filter(e=>!e.cancelled&&(e.end||e.start)>now&&has(e.title,e.venue,e.city,e.org,((db.fields||[]).find(f=>f.id===e.fieldId)||{}).name)).sort((a,b)=>a.start-b.start).slice(0,20);
+  if(!us.length&&!ts.length&&!ps.length&&!fs.length&&!es.length){res.appendChild(empty("No matches for “"+q.trim()+"”. Try a shorter keyword."));return}
+  if(fs.length)res.appendChild(h("h2",{text:"Fields and stores"}));fs.forEach(f=>res.appendChild(h("button",{class:"card thr",onclick:()=>{curField=f.id;curMap=null;fieldMode="view";go("maps")}},[h("div",{class:"fthumb","aria-hidden":"true",text:f.kind==="store"?"S":"F"}),h("div",{class:"who"},[f.name,h("small",{text:(f.kind==="store"?"Store · ":"Field · ")+[f.city,f.province].filter(Boolean).join(", ")})])])));
+  if(es.length&&typeof eventCard==="function")res.appendChild(h("h2",{text:"Upcoming events"}));if(typeof eventCard==="function")es.forEach(e=>res.appendChild(eventCard(e,dr)));
   if(us.length)res.appendChild(h("h2",{text:"People"}));us.forEach(u=>res.appendChild(h("button",{class:"card thr",onclick:()=>go("profile",u.id)},[avatar(u.id),h("div",{class:"who"},[u.name,h("small",{text:"Rep "+u.rep+(u.bio?" · "+u.bio:"")})])])));
   if(ts.length)res.appendChild(h("h2",{text:"Groups"}));ts.forEach(t=>res.appendChild(teamCard(t,dr)));
   if(ps.length)res.appendChild(h("h2",{text:"Posts"}));ps.forEach(p=>res.appendChild(postCard(p,dr)))};
